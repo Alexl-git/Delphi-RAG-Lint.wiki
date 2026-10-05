@@ -35,6 +35,9 @@ The foundation. Everything below that says *(index)* reads what this produces.
 | Per-file resume -- an interrupted walk continues where it stopped | automatic |
 | Preprocessing -- per-config `{$IFDEF}` resolution before parsing | on by default; `--no-preprocess` |
 | Show which databases a target resolves to | `resolve-dbs` |
+| Add a NEW project to the manifest so `index --all` and the IDE can see it | `register-project <file.dproj>` (dry run without `--apply`) |
+| Re-derive call edges, ancestry, enum-value bindings and purity verdicts from the stored parses, without re-parsing | `index --all --resolve-only` |
+| Define profile per project/platform/config -- `Base`, `Base_<Platform>`, `Cfg_N`, `Cfg_N_<Platform>` read in MSBuild order, so a define set only per platform (EurekaLog is the common one) is honoured | automatic; inspect with [`pp-profile`](pp-profile) |
 | Schema inspection / migration | [`schema`](schema), [`migrate-dbs`](migrate-dbs) |
 
 ## Search and navigation *(index)*
@@ -43,10 +46,12 @@ The foundation. Everything below that says *(index)* reads what this produces.
 |---|---|
 | Find a symbol by name or qualified name | `query --name` / `--qname` |
 | **Text search over string literals** -- string constants, resourcestrings, DFM captions, SQL exception messages | `query --text "<phrase>"` |
-| Who calls this | [`query find-callers`](query-find-callers) (`--resolved` for precise call edges) |
+| Who calls this -- and, with `--resolved`, who reads/writes a property or field and who reads an **enum value** (`[certain, read]`) | [`query find-callers`](query-find-callers) (`--resolved` for precise call edges and bound accesses) |
 | What does this call | [`find-callees`](find-callees) |
 | Class / interface ancestry, transitively | [`query ancestors`](query-ancestors) |
 | Resolve a type category (class, interface, float, string, ...) | [`query typecat`](query-typecat) |
+| Does this file reference any of these type names? | [`query type-usage`](query-type-usage) |
+| Does this file reference anything this unit exports? | [`query unit-usage`](query-unit-usage) |
 | Type of the expression at a cursor position | `typeat <file>:<line>:<col>` |
 | Find by documentation state | `query find --doc-tag / --no-docs` |
 | Class helpers of a type | [`helpers-of`](helpers-of) |
@@ -54,11 +59,13 @@ The foundation. Everything below that says *(index)* reads what this produces.
 | Symbol slice, class surface, context bundle | `slice`, `surface`, [`context`](context) |
 | Hover card | `hover` |
 | Which unit declares this symbol (and add it to `uses`) | [`find-unit`](find-unit) |
+| Route a human word ("the scheduler") to the code that owns it, via `dl:wiki` topics in doc comments | [`wiki`](wiki) |
+| A forward declaration (`TFoo = class;`) is folded into the real class wherever a name is looked up -- one `query` row, hover on the real declaration, `outline` tags the stub `[forward -> line N]` | automatic |
 
 ## Linting
 
-**173 rules. 22 have an auto-fix. 149 are on by default.**
-119 are built-in checks; 54 are external tree-sitter `.scm` rules you can read
+**189 rules. 23 have an auto-fix. 159 are on by default.**
+136 are built-in checks; 53 are external tree-sitter `.scm` rules you can read
 and extend in `rules\`.
 
 Run `drag-lint rules` for the always-current catalogue, or
@@ -66,13 +73,13 @@ Run `drag-lint rules` for the always-current catalogue, or
 
 | Category | Rules | With auto-fix |
 |---|---:|---:|
-| bug-patterns | 51 | 5 |
+| bug-patterns | 54 | 6 |
 | dead-code | 12 | 6 |
 | complexity | 11 | - |
 | refactoring | 11 | - |
 | naming | 10 | 8 |
 | platform | 10 | - |
-| project-wide | 10 | - |
+| project-wide | 20 | - |
 | security | 10 | - |
 | data-flow | 9 | - |
 | metrics | 8 | - |
@@ -81,8 +88,16 @@ Run `drag-lint rules` for the always-current catalogue, or
 | other | 6 | - |
 | documentation | 5 | 2 |
 | firedac | 3 | - |
-| review-markers | 2 | - |
-| **Total** | **173** | **22** |
+| review-markers | 5 | - |
+| **Total** | **189** | **23** |
+
+**Newest -- the coupling rules.** `global-only-uses-edge` (a global variable is
+the only reason unit A depends on unit B, so relocating it deletes the `uses`
+edge), `uses-global-census` (how heavy that edge is), `duplicate-global-decl`
+(the same interface-level name in two units, so `uses` order decides which one
+compiles), `with-hides-outer-symbol` and `stat-gated-destructive`. The first
+three are `project-wide` and therefore only reachable through `lint-all` --
+`lint <path>` is a genuine subset and never runs them.
 
 Scopes:
 
@@ -94,6 +109,8 @@ Scopes:
 | Restrict the report to one project's compile closure | `lint-all --project <.dproj>` |
 | Machine-readable output | `--json`, and SARIF |
 | Apply the fixable subset | `lint-all --fix` |
+| Does an interface edit to this unit reach a dependent? Reports `stale-interface-reference` at every bound read of a removed or changed routine, property, field or **enum member** | [`lint-tree`](lint-tree) |
+| Declare one exception class per distinct `raise Exception.Create('...')` message, then rewrite the raise sites | `exceptions-sync`, then `lint --fix --fix-rule raise-bare-exception` |
 
 Formatting: drag-lint drives **YADF** (the Delphi formatter) for the current
 unit or the whole active project, straight from the IDE menu -- see
@@ -111,7 +128,13 @@ Suppression:
   hash of the line's code tokens and **re-reports itself if the code changes**,
   so a review cannot outlive the code it reviewed. Reindentation and case
   changes do not invalidate it.
-
+* `REVIEWED <yyyy-mm-dd>` anywhere in a marker's reason records when a human last
+  re-read it (`-- REVIEWED 2026-09-23 the loop is bounded`). It is a comment, so it
+  never changes the hash. `review-marker-reason-unreviewed` (OFF by default)
+  reports a missing, invalid, future or too-old stamp (`max_age_days`, default 180).
+* `review-marker-placeholder-hash` (ON) reports a marker whose `@hash` was never
+  computed (`@0000`, `@xxxx`), including an `@0000` one written in a block
+  comment, where no marker is read -- it suppresses nothing.
 ## Documentation
 
 DocInsight (`///` XML) comments, generated from the index rather than from
@@ -126,6 +149,7 @@ guesswork.
 | Strip generated blocks | `document --unit --strip` |
 | Generate a doc comment for a symbol | `generate-docs` |
 | Shared-unit markers, so several projects can document one unit without fighting | [`shared-unit`](shared-unit) |
+| Purity: every routine gets an effect summary (globals, heap, own fields, parameters written) computed to a fixpoint over the whole index; a proven one renders **Effect-free (proven)** in hover and autodoc. Two rules use it: `discarded-effect-free-result` (ON by default since 1.20.1) and `query-name-with-effect` (OFF) | automatic; `--enable query-name-with-effect` |
 
 ## Refactoring and code generation
 
@@ -152,6 +176,7 @@ DevExpress `cx`/`dx`).
 | Scaffold a conversion rule from a real from/to pair | [`convert-scaffold`](convert-scaffold) |
 | Validate a rulebook | [`convert-validate`](convert-validate) |
 | Apply rules to a unit and its DFM | [`convert-apply`](convert-apply) |
+| Measure every streamed glyph/picture under a tree before writing a glyph rule (`instances.tsv`, `classes.tsv`, `gallery.html`) | `glyph-vacuum --root <dir> --out <dir>` |
 | Visual rulebook editor | `ConvRulesEditor.exe` |
 
 ## Graphs and reports
@@ -167,9 +192,33 @@ DevExpress `cx`/`dx`).
 | Top symbols by fan-in | `top` |
 | TODO / FIXME scan | `todos` |
 | Spring4D DI + DFM event wiring | `wiring` |
-| Form hierarchy CSV for test helpers | `forms-csv` |
+| Tester spreadsheet: every form, the menu / ribbon / tab path to it, the control to click, modal or not, confidence, a blank Tester result column ([Forms for testers](Generate-Test-Helper-CSV); drag-lint > Reports > Forms for testers (CSV)...) | `forms-csv` |
 | Export to DOT / Mermaid / Obsidian / Delphi consts | `export`, `--format dot\|mermaid` |
 | Interactive graph viewer | `drag_lint_graph.exe`, dockable in the IDE |
+
+## Diagrams and charts
+
+Ask a formal question about one symbol and get a clickable chart back. In RAD
+Studio, put the caret on the symbol and pick the question from **drag-lint >
+Reports**; the chart opens in the browser and the text answer is copied as a
+DocInsight `/// <remarks>` block that Auto Document leaves alone. Outside the IDE,
+`charts\src\Ask-Report.ps1` asks the same questions. Twenty-five questions: `round-trip`, `butterfly`,
+`who-calls`, `what-it-calls`, `who-writes`, `who-reads`, `change-impact`,
+`tested-by`, `effects`, `touches-tables`, `class-surface`, `hierarchy`, `deps`,
+`cycles`, `wiring`, `lifecycle`, `event-wiring`, `architecture`,
+`protocol-trace`, `crosses-boundary`, `shown-where`, `exception-paths`,
+`consumers`, `feeds-from` and `lands-where`. Every row in a chart is a fact with a file and a line, and links
+back to it.
+
+| Feature | Command |
+|---|---|
+| Ask from the caret in RAD Studio | drag-lint > Reports > *question* |
+| Ask from a terminal or an agent; prints the answer as text | `charts\src\Ask-Report.ps1 -Question <id> -Target <name> -Project <x.dproj> [-Open]` |
+| Answer one as an SVG/PNG/PDF bundle that records how to regenerate it | `charts\src\New-DiagramArtifact.ps1 -Question <id> -Target <name>` |
+| One engine verb for all of them | `ask` -- planned, not shipped |
+
+See [Diagrams and Charts](Diagrams-and-Charts), with three samples drawn from
+drag-lint's own code.
 
 ## Compiler integration
 
@@ -206,6 +255,7 @@ DevExpress `cx`/`dx`).
 | Feature | Command |
 |---|---|
 | Which databases cover what | `resolve-dbs`, [`info`](info) |
+| Ask running `lsp` engines to close their indexes and stand down, so an index can be rebuilt without killing them | `shutdown` |
 | Library path drift after a third-party update | `library-drift` |
 | Per-phase timing breakdown | `DRAGLINT_PROFILE=1` |
 | Ambiguous call diagnosis | [`ambiguous-calls`](ambiguous-calls) |
@@ -214,5 +264,5 @@ DevExpress `cx`/`dx`).
 
 ---
 
-*Counts verified against v1.5.0-alpha. `drag-lint rules` is always the
+*Counts verified against v1.19.1-alpha (extractor 1.20.0-alpha, resolver 1.10.0-alpha, schema 23) on 2026-09-28. `drag-lint rules` is always the
 authority -- this page can lag the catalogue.*

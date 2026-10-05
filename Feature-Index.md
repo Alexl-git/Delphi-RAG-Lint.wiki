@@ -31,7 +31,6 @@ See also [Features](Features) for the grouped overview and
 * [Format Whole Project with YADF...](Format-Whole-Project-with-YADF) -- `format + index`
 * [Format with YADF](Format-with-YADF) -- `format`
 * [Full Compile Sweep](Full-Compile-Sweep) -- `refresh-findings`
-* [Generate Test Helper CSV...](Generate-Test-Helper-CSV) -- `forms-csv`
 * [Go to Definition](Go-to-Definition)
 * [Hover at Cursor](Hover-at-Cursor) -- `hover`
 * [Impact / Blast Radius (symbol)...](Impact-Blast-Radius-symbol) -- `impact`
@@ -118,6 +117,7 @@ See also [Features](Features) for the grouped overview and
 * [info](info) -- `info`
 * [link-orm](link-orm) -- `link-orm`
 * [lint-project](lint-project) -- `lint-project`
+* [lint-tree](lint-tree) -- `lint-tree`
 * [lsp](lsp) -- `lsp`
 * [migrate-dbs](migrate-dbs) -- `migrate-dbs`
 * [outline](outline) -- `outline`
@@ -127,15 +127,58 @@ See also [Features](Features) for the grouped overview and
 * [purge-locals](purge-locals) -- `purge-locals`
 * [query ancestors](query-ancestors) -- `query ancestors`
 * [query find-callers](query-find-callers) -- `query find-callers`
+* [query --kind --all](query-kind-all) -- `query --kind <k> --all` (every symbol of one kind)
+* [query --name-like](query-name-like) -- `query --name-like`
 * [query typecat](query-typecat) -- `query typecat`
+* [query type-usage](query-type-usage) -- `query type-usage`
+* [query unit-usage](query-unit-usage) -- `query unit-usage`
 * [rules](rules) -- `rules`
 * [safe-delete](safe-delete) -- `safe-delete`
+* [ide-release](ide-release) -- `ide-release`
 * [schema](schema) -- `schema`
+* [sql](sql) -- `sql`
 * [serve](serve) -- `serve`
 * [shared-unit](shared-unit) -- `shared-unit`
 * [usages](usages) -- `usages`
+* [wiki](wiki) -- `wiki`
 * [workspace add](workspace-add) -- `workspace add`
 * [workspace index](workspace-index) -- `workspace index`
 * [workspace status](workspace-status) -- `workspace status`
 
+Verbs with no page of their own are described on [Features](Features):
+`exceptions-sync` (Linting), `glyph-vacuum` (Component conversion),
+`register-project` (Indexing) and `shutdown` (Maintenance and diagnostics).
+`drag-lint --help` is the complete flag reference for every verb.
 
+## Diagrams and charts
+
+Every chart question, by its **drag-lint > Reports** caption in RAD Studio. Outside the IDE
+ask the same question with `charts\src\Ask-Report.ps1 -Question <id>` -- see
+[Charts and the IDE](Charts-and-the-IDE). The engine verb `ask` is planned, not shipped.
+
+* [Callers and callees (butterfly chart)...](ask-butterfly) -- `butterfly`
+* [Who calls this routine...](ask-who-calls) -- `who-calls`
+* [What this routine calls...](ask-what-it-calls) -- `what-it-calls`
+* [What this routine changes (side effects)...](ask-effects) -- `effects`
+* [Which tables this routine touches...](ask-touches-tables) -- `touches-tables`
+* [Which exceptions escape this routine...](ask-exception-paths) -- `exception-paths`
+* [Does this routine leave the process...](ask-crosses-boundary) -- `crosses-boundary`
+* [Where this protocol command travels...](ask-protocol-trace) -- `protocol-trace`
+* [What a change here would break...](ask-change-impact) -- `change-impact`
+* [Which tests reach this code...](ask-tested-by) -- `tested-by`
+* [Who writes this field...](ask-who-writes) -- `who-writes`
+* [Who reads this field...](ask-who-reads) -- `who-reads`
+* [What feeds this control (back to the column)...](ask-feeds-from) -- `feeds-from`
+* [Where this field lands in the database...](ask-lands-where) -- `lands-where`
+* [Field round-trip (grid -> server -> SQL)...](Field-Round-Trip-Report) -- `round-trip`
+* [What this type exposes (class surface)...](ask-class-surface) -- `class-surface`
+* [Ancestors and descendants (hierarchy)...](ask-hierarchy) -- `hierarchy`
+* [Who registers and resolves this interface...](ask-wiring) -- `wiring`
+* [Which handler runs on which event (form)...](ask-event-wiring) -- `event-wiring`
+* [Form lifecycle (create -> show -> destroy)...](ask-lifecycle) -- `lifecycle`
+* [Dependencies of this unit...](ask-deps) -- `deps`
+* [Project architecture (layered zones)...](ask-architecture) -- `architecture`
+* [Circular unit dependencies...](ask-cycles) -- `cycles`
+* [Who uses this table or column...](ask-consumers) -- `consumers`
+* [Where this database column is shown...](ask-shown-where) -- `shown-where`
+* [Forms for testers (CSV)...](Generate-Test-Helper-CSV) -- `forms-csv`, last on the same submenu
