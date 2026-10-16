@@ -125,7 +125,7 @@ Find symbols, callers, callees, text and types in the index.
 
 Rules, autofix, suppression markers and project-wide checks.
 
-**189 rules. 23 have an auto-fix. 159 are on by default.** 136 are built-in checks; 53 are external tree-sitter `.scm` rules you can read and extend in `rules\`. Run `drag-lint rules` for the always-current catalogue.
+**190 rules. 23 have an auto-fix. 160 are on by default.** 137 are built-in checks; 53 are external tree-sitter `.scm` rules you can read and extend in `rules\`. Run `drag-lint rules` for the always-current catalogue.
 
 | Category | Rules | With auto-fix |
 |---|---:|---:|
@@ -136,7 +136,7 @@ Rules, autofix, suppression markers and project-wide checks.
 | documentation | 5 | 2 |
 | firedac | 3 | - |
 | metrics | 8 | - |
-| naming | 10 | 8 |
+| naming | 11 | 8 |
 | other | 6 | - |
 | platform | 10 | - |
 | project-wide | 20 | - |
@@ -145,23 +145,27 @@ Rules, autofix, suppression markers and project-wide checks.
 | review-markers | 5 | - |
 | security | 10 | - |
 | structure | 7 | - |
-| **Total** | **189** | **23** |
+| **Total** | **190** | **23** |
 
 | Feature | Surfaces | Status |
 |---|---|---|
 | [Copy All Diagnostics](Copy-All-Diagnostics) | Structure form: Copy All Diagnostics; `lint` |  |
 | [Copy Diagnostics (Current File)](Copy-Diagnostics-Current-File) | About window: Copy Diagnostics (Current File); `lint` |  |
+| [Copy Selected Diagnostics](Copy-Selected-Diagnostics) | Structure form: Copy |  |
 | [drag-lint: Project Rules](drag-lint-Project-Rules) | Project Manager: drag-lint: Project Rules; `rules` |  |
 | [exceptions-sync](Features) | `exceptions-sync` |  |
 | [Fix all in project](Fix-all-in-project) | Structure form: Fix all in project; `lint-all` |  |
 | [Fix all in unit](Fix-all-in-unit) | Structure form: Fix all in unit; `lint` |  |
-| [Fix it](Fix-it) | Structure form: Fix it; `lint` |  |
+| [Fix all reliability (1.31.3)](Fix-all-reliability) | Structure form: Fix all in unit; `lint` |  |
+| [Fix it](Fix-it) | Structure form: Fix it; `lint`; `uses-fix` |  |
 | [Format Whole Project with YADF](Format-Whole-Project-with-YADF) | drag-lint > Format Whole Project with YADF...; `format`; `index` |  |
 | [Format with YADF](Format-with-YADF) | drag-lint > Format with YADF; `format` |  |
 | [Lint Buffer (Unsaved)](Lint-Buffer-Unsaved) | About window: Lint Buffer (Unsaved); `lint` |  |
-| [Lint rules](rules) | 189 rules, 23 fixable; `rules` |  |
+| [Lint rules](rules) | 190 rules, 23 fixable; `rules` |  |
 | [lint-project](lint-project) | `lint-project` |  |
 | [lint-tree](lint-tree) | `lint-tree` |  |
+| [Rename across every project that compiles a shared unit](Multi-Project-Rename) | `lint`; Structure form: Fix it; Structure form: Fix all in unit |  |
+| [Rescan this unit](Rescan-this-unit) | Structure form: Rescan this unit; `index` |  |
 | [Run AST Checks](Run-AST-Checks) | About window: Run AST Checks; `check-ast` |  |
 | [Run Diagnostics (didSave)](Run-Diagnostics-didSave) | About window: Run Diagnostics (didSave) |  |
 | [Run Lint All (Full Report)](Run-Lint-All-Full-Report) | drag-lint > Code Quality > Run Lint All (Full Report)...; `lint-all` |  |
@@ -254,7 +258,7 @@ Ask a question about a symbol and get a clickable chart.
 
 | Feature | Surfaces | Status |
 |---|---|---|
-| [ask (engine verb)](Diagrams-and-Charts) |  | planned |
+| [ask](ask) | `ask`; drag-lint > Reports |  |
 | [Chart questions](Diagrams-and-Charts) | 26 questions; `charts\src\Ask-Report.ps1`; `charts\src\New-DiagramArtifact.ps1` |  |
 | [Charts and the IDE](Charts-and-the-IDE) | procedure: `docs\wiki\Charts-and-the-IDE.md` |  |
 | [Compare a report with current code](compare) | `compare`; `charts\src\Ask-Report.ps1 -Plain prints the report header` |  |
@@ -305,6 +309,7 @@ The RAD Studio plugin, the language server, MCP and workspaces.
 | [lsp](lsp) | `lsp` |  |
 | [Register the MCP server (Claude Code, VS Code)](Register-MCP-Server) | `charts\src\Set-DragLintMcpConfig.ps1 -All -DryRun` |  |
 | [serve](serve) | `serve` |  |
+| [Setup installer](Setup-Installer) | procedure: `docs\wiki\Setup-Installer.md` | experimental |
 | [workspace add](workspace-add) | `workspace add` |  |
 | [workspace index](workspace-index) | `workspace index` |  |
 | [workspace status](workspace-status) | `workspace status` |  |

@@ -51,17 +51,21 @@ One line per feature, grouped as on [Features](Features), with the short help an
 
 * **Copy All Diagnostics** -- Puts every lint finding for the current unit onto the clipboard, starting from the Structure form. [More](Copy-All-Diagnostics)
 * **Copy Diagnostics (Current File)** -- Puts the current file's lint findings onto the clipboard. [More](Copy-Diagnostics-Current-File)
+* **Copy Selected Diagnostics** -- Copies only the Diagnostics rows selected in the Structure form (Ctrl/Shift-click, Ctrl+C) to the clipboard. Select one or several Diagnostics rows in the Structure form and choose Copy or press Ctrl+C. The rows are copied in panel order, one finding per line. Selecting the Diagnostics root copies everything, like Copy All Diagnostics. [More](Copy-Selected-Diagnostics)
 * **drag-lint: Project Rules** -- Shows the catalog of lint rules in the context of a specific project. [More](drag-lint-Project-Rules)
 * **exceptions-sync** -- Declare one exception class per distinct raise Exception.Create message, then rewrite the raise sites. [More](Features)
 * **Fix all in project** -- Applies autofixes for every fixable finding across the whole project, starting from the Structure form. [More](Fix-all-in-project)
 * **Fix all in unit** -- Applies autofixes for every fixable finding in the current unit, starting from the Structure form. [More](Fix-all-in-unit)
-* **Fix it** -- Applies the autofix for the single lint finding represented by a Structure-tree node. [More](Fix-it)
+* **Fix all reliability (1.31.3)** -- Fix all no longer drops every rename for library-root members, shows a wait cursor and refuses a second fix, and keeps E-prefixed exception classes. Autofix fixes: owner freshness ignores library-root members, IDE busy guard, exception ancestor prefix [More](Fix-all-reliability)
+* **Fix it** -- Applies the fix for the single lint finding on a Structure-tree node; an unused unit is removed or moved to implementation by compiling. [More](Fix-it)
 * **Format Whole Project with YADF** -- Runs YADF formatting across a project's files, with indexing involved as part of the same action. [More](Format-Whole-Project-with-YADF)
 * **Format with YADF** -- Reformats one Pascal unit by driving the external YADF formatter. [More](Format-with-YADF)
 * **Lint Buffer (Unsaved)** -- Lints the current editor buffer's in-memory content, including unsaved edits, without writing it to disk first. [More](Lint-Buffer-Unsaved)
-* **Lint rules** -- 189 rules, 23 fixable. Every lint rule the engine ships, imported from rules --json. [More](rules)
+* **Lint rules** -- 190 rules, 23 fixable. Every lint rule the engine ships, imported from rules --json. [More](rules)
 * **lint-project** -- Runs project-scoped structural lint rules against an index -- checks such as god-class, unused-public-symbol. [More](lint-project)
 * **lint-tree** -- Answers one question lint-all cannot: does an interface edit to this unit reach any dependent?. [More](lint-tree)
+* **Rename across every project that compiles a shared unit** -- A naming fix on a unit several project indexes own renames it in every owner or in none, after an IDE confirmation listing the projects. Use it when a naming finding (const-casing, type-name-prefix, ...) sits in a unit that more than one project compiles: the rename is checked and applied in every indexed project, or refused with the reason. [More](Multi-Project-Rename)
+* **Rescan this unit** -- Re-indexes the active project and re-lints the current unit on demand, so the Diagnostics panel drops findings already fixed. Use it when the Diagnostics panel still shows a finding you have already fixed. Rules such as unused-unit-in-uses read the project index, and a save is not an edit, so this reindexes the project incrementally and re-lints the unit when that lands. Runs in the background; the status strip shows it. [More](Rescan-this-unit)
 * **Run AST Checks** -- Runs drag-lint's AST-level checks against a file. [More](Run-AST-Checks)
 * **Run Diagnostics (didSave)** -- Runs drag-lint's diagnostics pass on a file automatically when it is saved, mirroring the LSP textDocument/didSave notification. [More](Run-Diagnostics-didSave)
 * **Run Lint All (Full Report)** -- Runs the whole rule catalog against a project's indexed code and reports every surviving finding -- the overall project health check. [More](Run-Lint-All-Full-Report)
@@ -134,7 +138,7 @@ One line per feature, grouped as on [Features](Features), with the short help an
 
 ## Diagrams and charts
 
-* **ask (engine verb)** (planned) -- Ask the index a question, get a chart back. Planned: one engine verb, drag-lint ask --question <id> --at <file:line:col>, answering every chart question. Not shipped yet -- ask today from drag-lint > Reports, or with charts\src\Ask-Report.ps1 or New-DiagramArtifact.ps1. [More](Diagrams-and-Charts)
+* **ask** -- Ask one report question and print the answer as text. Read this when you want a report answer on stdout -- drag-lint ask <question> --target <T> --project <P.dproj> prints the DocInsight block the Reports menu copies (or the plain answer with --plain), with Ask-Report's exit codes. Ported questions answer in-process; the rest run charts\src\Ask-Report.ps1, so they need PowerShell 7. [More](ask)
 * **Chart questions** -- 26 questions. Every chart question of the Reports submenu and Ask-Report.ps1, imported from REPORT_QUESTIONS. [More](Diagrams-and-Charts)
 * **Charts and the IDE** -- Ask a chart question, open the answer, read a round-trip trace, jump to RAD Studio. Read this when you first ask a chart question: how to ask one from drag-lint > Reports or a script, where the answer lands, how to read a round-trip trace, and the one-time draglint:// registration that makes a chart row open its line in RAD Studio. Needs a repository clone and PowerShell 7. [More](Charts-and-the-IDE)
 * **Compare a report with current code** -- Reruns a saved or pasted report and shows before / delta / after. Read this when a DocInsight report, a tester sheet or a chart may have gone stale: compare reruns its COMMAND against the current index and diffs the normalised text, a forms CSV by row, or a chart by nodes and edges. [More](compare)
@@ -175,6 +179,7 @@ One line per feature, grouped as on [Features](Features), with the short help an
 * **Register the MCP server (Claude Code, VS Code)** -- Adds drag-lint serve to Claude Code and VS Code MCP config: merged, backed up, idempotent, removable. Run Set-DragLintMcpConfig.ps1 -All (try -DryRun first) once after installing, so Claude Code and VS Code can start drag-lint's MCP server. Pass -DbPath to pin one index per entry (-Name); -Remove takes only its own entry out again. Needs PowerShell 7 and the engine found by the charts' lookup. [More](Register-MCP-Server)
   aliases: claude mcp add, mcp setup, mcp.json
 * **serve** -- Starts the MCP (Model Context Protocol) stdio server, for AI clients such as Claude or Cursor to query a drag-lint index. [More](serve)
+* **Setup installer** (experimental) -- One Inno Setup installer for the engine, chart scripts, Graphviz dot, the IDE plugin, ConvRulesEditor, drag-lint-graph and YADF. drag-lint-setup-<version>.exe installs the whole tool set per user or for all users, registers the IDE plugins only where RAD Studio 13 is installed, and uninstalls only what it wrote. [More](Setup-Installer)
 * **workspace add** -- Registers a project file into a .drag-lint-workspace.json workspace config, so multi-project workspace commands know about it. [More](workspace-add)
 * **workspace index** -- Indexes every project registered in a .drag-lint-workspace.json workspace config in one pass. [More](workspace-index)
 * **workspace status** -- Reports the status of every project registered in a .drag-lint-workspace.json workspace config. [More](workspace-status)
@@ -213,6 +218,7 @@ The guard verifies CLI verbs, menu captions, MCP tools, scripts and pages. The s
 * ConvRulesEditor: menu 'Convert tab (--convert-request <file>; the IDE plugin probes --write-capabilities <file>)' inside ConvRulesEditor.exe
 * Convert progress: menu 'Convert tab progress line' inside ConvRulesEditor.exe
 * Copy All Diagnostics: host 'Structure form' (the caption is verified, the host is declared)
+* Copy Selected Diagnostics: host 'Structure form' (the caption is verified, the host is declared)
 * Create helper class: host 'Structure form' (the caption is verified, the host is declared)
 * Document it: host 'Structure form' (the caption is verified, the host is declared)
 * Document project: host 'Structure form' (the caption is verified, the host is declared)
@@ -222,6 +228,7 @@ The guard verifies CLI verbs, menu captions, MCP tools, scripts and pages. The s
 * Find Usages: host 'Structure form' (the caption is verified, the host is declared)
 * Fix all in project: host 'Structure form' (the caption is verified, the host is declared)
 * Fix all in unit: host 'Structure form' (the caption is verified, the host is declared)
+* Fix all reliability (1.31.3): host 'Structure form' (the caption is verified, the host is declared)
 * Fix it: host 'Structure form' (the caption is verified, the host is declared)
 * Go to Declaration: host 'Structure form' (the caption is verified, the host is declared)
 * Go to Implementation: host 'Structure form' (the caption is verified, the host is declared)
@@ -229,6 +236,9 @@ The guard verifies CLI verbs, menu captions, MCP tools, scripts and pages. The s
 * Installation: procedure docs\wiki\Installation.md
 * Maintenance: procedure docs\wiki\Maintenance.md
 * Reindex project: menu 'Conversion > Reindex project' inside ConvRulesEditor.exe
+* Rename across every project that compiles a shared unit: host 'Structure form' (the caption is verified, the host is declared)
+* Rescan this unit: host 'Structure form' (the caption is verified, the host is declared)
+* Setup installer: procedure docs\wiki\Setup-Installer.md
 * Show in Call Graph: host 'Structure form' (the caption is verified, the host is declared)
 * Where the charts find the engine and Graphviz: procedure charts\README.md
 * Work list: menu 'View > Work list' inside ConvRulesEditor.exe

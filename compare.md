@@ -8,7 +8,7 @@ true -- without rereading it by eye.
 ## What it answers
 
 "Is this report still true?" A report that `Ask-Report.ps1 -Plain` (or
-`Format-ReportAsDocInsight`) produced carries the exact question that made it on a
+`drag-lint ask`, plain or DocInsight) produced carries the exact question that made it on a
 `COMMAND` line. `compare` reads that line, asks the same question again through the
 current engine and diffs the two answers: a report by its normalised text, a forms
 CSV by row, a chart by its nodes and edges.
@@ -41,7 +41,7 @@ drag-lint compare --question <id> --target <T> --project <P.dproj> --save [--aut
 | `--format text\|json\|html` | Output format (default `text`); `--open` alone means `html`. |
 | `--output <file>` | Write there instead of stdout (HTML always goes to a file). |
 | `--open` | Open the HTML page in the default browser. |
-| `--db <file>` | Pin the index the new run reads. |
+| `--db <file>` | Pin the index the new run reads. A question that also reads the SERVER or SQL-script index (`round-trip`, `lands-where`, `consumers`, `feeds-from`) pairs it from `report-pairs.json`, exactly as `ask` and `Ask-Report.ps1` do; no pair is exit 2 with their message. |
 
 Exactly one old side may be named: `--old`, `--in`, `--old-db` or `--auto`.
 
