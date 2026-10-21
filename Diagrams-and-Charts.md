@@ -5,16 +5,14 @@ formal question about one selected symbol into a clickable diagram: who calls
 this, what breaks if I change it, which tests reach it, what does this form
 wire, where does this protocol command travel. **In RAD Studio, ask from
 drag-lint > Reports** with the caret on the symbol. Outside the IDE the
-questions run through the chart pipeline -- `charts\src\New-DiagramArtifact.ps1`,
-and `Ask-Report.ps1` for a text answer (see [Charts and the IDE](Charts-and-the-IDE)).
-A single engine verb, `drag-lint ask`, is **planned and not shipped yet**; its
-design is below.
+questions are answered in-process by the engine (`drag-lint ask`); no PowerShell is needed (see [Charts and the IDE](Charts-and-the-IDE)).
+The engine verb `drag-lint ask` ships; the full call design is below.
 
 drag-lint is not a model, and these charts are not drawn from prose. Every
 diagram comes from a FORMAL CALL -- a question id, a selection and parameters
 -- and every row in it is a fact from the index with a file and a line.
 
-## The call (planned engine verb -- not shipped yet)
+## The call (design; see the ask page for the flags that ship)
 
 ```
 drag-lint ask --list --at <file.pas>:<line>:<col> --db <project.sqlite> --json
@@ -34,8 +32,8 @@ drag-lint ask --question <id> --at <file.pas>:<line>:<col> --db <project.sqlite>
 What runs TODAY -- the same questions by NAME, through the chart pipeline:
 
 ```
-New-DiagramArtifact.ps1 -Question <id> -Target <Unit.TType.Member | Unit | project> -DbPath <project.sqlite>
-                        [-Depth N] [-Cap N] [-OutRoot <dir>] [-Open]
+drag-lint ask <id> --target <Unit.TType.Member | Unit | project> --db <project.sqlite>
+               [--depth N] [--cap N] [--out-root <dir>] [--open]
 ```
 
 ## The questions
@@ -105,10 +103,10 @@ regenerated artifact), never in the comment.
 
 Each row in `graph.svg` links to `draglint://open?file=<path>&line=<n>`. With
 the protocol registered (one HKCU key, no elevation:
-`Register-DragLintProtocol.ps1`; `-Unregister` undoes it), a click opens the
-line in RAD Studio through the drag-lint IDE plugin's open-source pipe
-(`\\.\pipe\drag-lint-open-source`), or in the default editor when no IDE is
-listening.
+`drag-lint protocol register`; `drag-lint protocol unregister` undoes it), a
+click opens the line in RAD Studio through the drag-lint IDE plugin's
+open-source pipe (`\\.\pipe\drag-lint-open-source`), or in Notepad when no IDE
+is listening. See [the handler](Draglint-Protocol-Handler).
 
 ## Requirements
 
@@ -136,9 +134,8 @@ depth 3: **15 routines** over 1 unit reach it within 3 caller hops --
 (`BuildProjectFileScope`), `index`, `lint`, `lint-all`, `reconcile-project` and
 `document --project`. That is why the platform-PropertyGroup fix to this one
 function moved the extractor version. Command:
-`Emit-ChangeImpact.ps1 -Target DRagLint.Preprocess.Profile.ProfileFromDproj -DbPath <copy of drag-lint.sqlite> -Depth 3 -Cap 16`
-(the question's emitter, run directly so all 16 rows show; `New-DiagramArtifact.ps1`
-uses 8 rows per zone and discloses the rest).
+`drag-lint ask change-impact --target DRagLint.Preprocess.Profile.ProfileFromDproj --db <drag-lint.sqlite> --depth 3 --cap 16`
+(`--cap 16` so all 16 rows show; the default draws 8 rows per zone and discloses the rest).
 [SVG](https://raw.githubusercontent.com/Alexl-git/Delphi-RAG-Lint/main/docs/Images/charts/change-impact-ProfileFromDproj.svg)
 
 ### deps: where the linter sits in the layering
@@ -149,7 +146,7 @@ Question `deps`, target `DRagLint.Lint.Linter`: **6 units use it** (the CLI unit
 program file, two LSP units, the MCP server, one lint unit) and **it uses 9** (core, parser,
 diagnostics, tree-sitter, three lint units), each grouped by `src\` folder.
 Dashed = an implementation-section `uses`. Command:
-`New-DiagramArtifact.ps1 -Question deps -Target DRagLint.Lint.Linter -DbPath <copy of drag-lint.sqlite>`.
+`drag-lint ask deps --target DRagLint.Lint.Linter --db <drag-lint.sqlite>`.
 The whole-project [`architecture`](ask-architecture) question on the same index
 draws 129 units in 23 zones with 598 internal edges -- accurate and too dense
 to read at page size, which is why a one-unit `deps` is the sample here.
@@ -164,7 +161,7 @@ Question `butterfly`, target
 **2 callers** (the store's enum-value and call-target resolve passes) and
 **14 callee rows** (scope checks, the identical-copy collapse, and the symbol
 store lookups). Command:
-`New-DiagramArtifact.ps1 -Question butterfly -Target DRagLint.Index.CallResolver.TCallResolver.ResolveEnumValueRead -DbPath <copy of drag-lint.sqlite> -Depth 2`.
+`drag-lint ask butterfly --target DRagLint.Index.CallResolver.TCallResolver.ResolveEnumValueRead --db <drag-lint.sqlite> --depth 2`.
 [SVG](https://raw.githubusercontent.com/Alexl-git/Delphi-RAG-Lint/main/docs/Images/charts/butterfly-ResolveEnumValueRead.svg)
 
 ## Related verbs that print graphs as text

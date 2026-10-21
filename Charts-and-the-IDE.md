@@ -11,8 +11,8 @@ Status, 6 October 2026: **27 of the 28 catalogue questions ship**; only
 call path from one routine to another; on the Reports menu with the plugin's next
 question-list update, from the scripts today). The chart
 tool-set lives in the `charts\` folder of the repository. **In RAD Studio every
-question is on the drag-lint > Reports menu** (below). The engine has no `ask`
-verb yet -- outside the IDE a question is asked with the PowerShell scripts below.
+question is on the drag-lint > Reports menu** (below). Every question is answered in-process by the engine's `ask`
+verb (`drag-lint ask`), so no PowerShell is needed.
 
 ## From RAD Studio: drag-lint > Reports
 
@@ -41,8 +41,8 @@ verb yet -- outside the IDE a question is asked with the PowerShell scripts belo
 
 When the index is stale the menu says so and offers the incremental reindex
 command; when a question is refused (an ambiguous target, a missing index
-pair) the reason is shown. The menu runs the same `Ask-Report.ps1` described
-below, so it needs a repository clone, PowerShell 7 and, for pictures,
+pair) the reason is shown. The menu runs `drag-lint ask` (described
+below); no PowerShell is needed, and for pictures it needs
 Graphviz. **Forms for testers (CSV)...** sits on the same submenu.
 
 ## What a chart is
@@ -55,9 +55,8 @@ a text trace; every other question answers with a picture (Graphviz).
 
 ## What you need
 
-* PowerShell 7 (`pwsh`).
-* The engine (`drag-lint.exe`) and Graphviz (`dot.exe`, 16.1). Every chart script
-  finds them by the first of: `-Engine` / `-Dot`; `DRAGLINT_ENGINE` /
+* The engine (`drag-lint.exe`) and Graphviz (`dot.exe`, 16.1). The engine and
+  the repository's chart scripts find them by the first of: `-Engine` / `-Dot`; `DRAGLINT_ENGINE` /
   `DRAGLINT_DOT`; the `engine` / `dot` key of `%APPDATA%\drag-lint\settings.json`;
   the installed layout beside the scripts; then the shared defaults
   (`C:\Projects\Delphi-RAG-lint\third_party\dll-win64\drag-lint.exe`, `dot.exe` on
@@ -65,37 +64,32 @@ a text trace; every other question answers with a picture (Graphviz).
   does not exist is an error naming where it was set -- a typo never silently picks
   another file. The full order is in `charts\README.md` ("Where the engine and
   Graphviz are found").
-* For `New-DiagramArtifact.ps1`: an index **clone** under `charts\scratch\db\`
-  (a copy of a project's `_D-RAG\<project>.sqlite`). The script refuses any
-  other database so that a re-index cannot change a chart mid-run. To use a live
-  index deliberately, set `DRAGLINT_CHARTS_ALLOW_LIVE_DB=1` in that shell first.
-  (`Ask-Report.ps1`, below, reads the live indexes and sets that variable for
-  its own call only.)
+* `drag-lint ask` reads the live indexes (`--project <P.dproj>`, `--in <U.pas>`
+  or `--db <index>`) and refuses a stale one (exit 3; stderr names the reindex
+  command) unless you pass `--allow-stale`. No PowerShell is needed.
 * Keep the output folder short: `dot.exe` cannot write a path of 260 characters
   or more, and the script refuses one before it runs.
 
 ## Asking a question
 
-Run `charts\src\New-DiagramArtifact.ps1` with a question, a target and the
-database. `-Open` opens the result in your browser.
+Run `drag-lint ask` with a question, a target and the project (or index).
+`--open` opens the result in your browser.
 
 **A chart question** -- callers and callees of one method:
 
 ```
-.\charts\src\New-DiagramArtifact.ps1 -Question butterfly `
-    -Target Blueprint4.ViewModel.TBlueprint_ViewModel.SendDeltaOperation `
-    -DbPath .\charts\scratch\db\CLIENT-Micronite2027.sqlite -Open
+drag-lint ask butterfly --target Blueprint4.ViewModel.TBlueprint_ViewModel.SendDeltaOperation ^
+    --project CLIENT\Micronite2027.dproj --open
 ```
 
 **`round-trip`** -- one edited grid field, both ways through the pipe. It reads
 three indexes: the client project, the server project and the SQL-script index.
 
 ```
-.\charts\src\New-DiagramArtifact.ps1 -Question round-trip `
-    -Target frmBlueprint4.dxDBGrid1OperationVName `
-    -DbPath       .\charts\scratch\db\CLIENT-Micronite2027.sqlite `
-    -ServerDbPath .\charts\scratch\db\SERVER-MicroniteMW1Service.sqlite `
-    -SqlDbPath    .\charts\scratch\db\SQL-drag-lint-sql.sqlite -Open
+drag-lint ask round-trip --target frmBlueprint4.dxDBGrid1OperationVName ^
+    --project CLIENT\Micronite2027.dproj ^
+    --server-db SERVER\_D-RAG\MicroniteMW1Service.sqlite ^
+    --sql-db SQL\_D-RAG\drag-lint-sql.sqlite --open
 ```
 
 A `round-trip` target can be a control (`<Form>.<Control>` or
@@ -110,24 +104,23 @@ linked from [Diagrams and Charts](Diagrams-and-Charts) give each one.
 
 ## One command, for AI agents and scripts
 
-`charts\src\Ask-Report.ps1` asks any question with no setup and prints the
-answer as text:
+`drag-lint ask` asks any question with no setup and prints the
+answer as text; the engine answers it itself and starts no PowerShell:
 
 ```
-pwsh -NoProfile -File .\charts\src\Ask-Report.ps1 -Question round-trip `
-    -Target frmBlueprint4.dxDBGrid1FtrsVNum `
-    -Project C:\Projects\DB\ORM3\CLIENT\Micronite2027.dproj
+drag-lint ask round-trip --target frmBlueprint4.dxDBGrid1FtrsVNum `
+    --project C:\Projects\DB\ORM3\CLIENT\Micronite2027.dproj
 ```
 
-* It finds the project's index with the engine's `resolve-dbs` (`-Project`, or
-  `-In` with any `.pas` / `.dfm` of the project) and takes the server and SQL
+* It finds the project's index with the engine's `resolve-dbs` (`--project`, or
+  `--in` with any `.pas` / `.dfm` of the project) and takes the server and SQL
   indexes that belong with it from `charts\report-pairs.json`.
 * It checks every index it will read for freshness first. A stale one stops the
   run (exit 3) with the incremental `index` command on stderr; it never indexes.
 * The bundle goes under `%TEMP%\drag-lint-reports`. By default stdout is a
   DocInsight `/// <remarks>` block, byte for byte what the IDE's drag-lint >
   Reports menu puts on the clipboard, ready to paste above a declaration; it
-  carries no `BUNDLE` / `INDEX` lines. With `-Plain` stdout is
+  carries no `BUNDLE` / `INDEX` lines. With `--plain` stdout is
   `BUNDLE <folder>`, one `INDEX <db>` line per index read, then the answer:
   the whole trace for `round-trip`, otherwise a `CHART` header with the
   counts and one `<name> @File.pas:line` line per row, ending with a
@@ -177,45 +170,24 @@ the `OPERAT.NAME` trace).
 
 ### One-time registration
 
-Per Windows user, no administrator rights. After the merge, run it from the
-main checkout:
+Per Windows user, no administrator rights. Run it from the install (or the main
+checkout):
 
 ```
-C:\Projects\Delphi-RAG-lint\charts\src\Register-DragLintProtocol.ps1 -DryRun      # show, write nothing
-C:\Projects\Delphi-RAG-lint\charts\src\Register-DragLintProtocol.ps1              # register
-C:\Projects\Delphi-RAG-lint\charts\src\Register-DragLintProtocol.ps1 -Unregister  # undo
+drag-lint protocol register --dry-run   # show, write nothing
+drag-lint protocol register             # register
+drag-lint protocol unregister           # undo
+drag-lint protocol status               # ours | legacy-powershell | foreign | none
 ```
 
-What it writes:
-
-* a **copy** of the handler, `%LOCALAPPDATA%\drag-lint\Open-DragLintUri.ps1` --
-  the registration points at the copy, so it survives the checkout it was made
-  from;
-* one registry key, `HKCU\Software\Classes\draglint`, whose command runs the
-  copy with a PowerShell that survives an update:
-  `%ProgramFiles%\PowerShell\7\pwsh.exe`, else the Store alias
-  `%LOCALAPPDATA%\Microsoft\WindowsApps\pwsh.exe`, else Windows PowerShell 5.1.
-  It refuses a versioned `WindowsApps\Microsoft.PowerShell_...` folder, which
-  the next update deletes.
-
-`-DryRun` prints the value it would write and touches nothing. On a machine
-with PowerShell 7 installed from the MSI it prints (user folder shortened):
-
-```
-Key              : HKCU:\Software\Classes\draglint\shell\open\command
-Kind             : String
-Interpreter      : C:\Program Files\PowerShell\7\pwsh.exe
-Command          : "C:\Program Files\PowerShell\7\pwsh.exe" -NoProfile -NonInteractive -WindowStyle Hidden
-                   -ExecutionPolicy Bypass -File "C:\Users\<you>\AppData\Local\drag-lint\Open-DragLintUri.ps1" "%1"
-HandlerSource    : ...\charts\src\Open-DragLintUri.ps1
-HandlerInstalled : C:\Users\<you>\AppData\Local\drag-lint\Open-DragLintUri.ps1
-```
-
-`-Unregister` removes the key and the copy; `-Unregister -DryRun` lists what it
-would remove. A source inside a `*-wt\` worktree is refused unless you pass
-`-Force`. **Re-register after the merge:** a registration made before
-28 September 2026 points at the worktree's handler and at a versioned
-PowerShell folder.
+What it writes: one registry key, `HKCU\Software\Classes\draglint`, whose command
+runs `drag-lint-open.exe` (a GUI helper, no PowerShell) from where it sits beside
+`drag-lint.exe`. A handler inside a `*-wt\` worktree, or a key that belongs to
+another program, is refused unless you pass `--force`. `--dry-run` prints what
+would be written and touches nothing; `unregister --dry-run` lists what it would
+remove. **Re-register after the merge:** a registration made with the old
+PowerShell script reads `legacy-powershell` in `status`, and `register` replaces
+it. Full details: [the draglint:// handler](Draglint-Protocol-Handler).
 
 ### What a click does
 
@@ -303,7 +275,7 @@ TITLE "Why frmBlueprint4.dxDBGrid1FtrsVFtrName cannot be traced -- it is calcula
 DERIVED
   -- FtrName is calculated from 18 fields -- trace one of them instead ...:
 [10] FROM MSCLIST.NOTATION VIA FfFtrs_Notation [inferred] @Blueprint4.ViewModel.pas:987 -- in FtrsOnCalcFields; ...
-       REGENERATE & '<charts>\src\New-DiagramArtifact.ps1' -Question round-trip -Target 'Blueprint4.ViewModel.TBlueprint_ViewModel.FfFtrs_Notation' ...
+       REGENERATE drag-lint ask round-trip --target "Blueprint4.ViewModel.TBlueprint_ViewModel.FfFtrs_Notation" ...
 ```
 
 * The `STOPS` step names where the field is created and computed, with the
@@ -318,8 +290,8 @@ DERIVED
   several places, or any other value the walk cannot map, is a named row
   (`not mapped: ...`) with no command. A row marked `(calculated)` is itself a
   calculated field.
-* Each `REGENERATE` line is a complete command: paste it into `pwsh` to trace
-  that field instead.
+* Each `REGENERATE` line is a complete `drag-lint ask round-trip` command: run
+  it in any shell to trace that field instead.
 
 A field set in another event handler, or a lookup field, stops with a named
 reason and offers nothing.
@@ -329,7 +301,7 @@ reason and offers nothing.
 `charts\src\New-ExampleGallery.ps1` renders three or four real examples per
 shipped question to `charts\docs\examples\index.html`, including three
 `round-trip` traces. The folder is generated, not committed: run the script to
-build it. It reads the same clones under `charts\scratch\db\`. A gallery built
+build it. It reads the same clones under `charts\scratch\db\`. It is dev-only and not shipped (the installer excludes it); since 2026-10-14 every example is rendered by `drag-lint ask`. A gallery built
 before 28 September has `round-trip` pages without links; rebuild it to get
 them.
 

@@ -15,10 +15,16 @@ item runs the CLI `rename` verb rather than an in-process edit:
 ```
 drag-lint rename --kind symbol --name <QName> --to <New> [--json|--apply|--no-backup] --db <db>
 ```
-Two related forms also exist: `--kind param --file <F> --line <L> --col <C>
---to <New> [...]` for a routine-local parameter/var rename, and
+Two related forms also exist: `--kind param --file <F> --line <L> --col <C> --to <New> [...]` for a routine-local parameter/var rename, and
 `--qname <Foo.TBar.Baz> --to <NewName> [--db PATH] [--dry-run] [--no-backup]`.
 Without `--apply` (or with `--dry-run`), the run is a preview only.
+
+**Include files.** The index records no references inside `{$I}` included
+text yet (extractor 1.22). So when the old name is used as an identifier in an
+`.inc` file the index holds (comments and string literals are ignored), both
+the preview and `--apply` REFUSE with exit 2 and name the `.inc` file(s),
+instead of renaming the declaration and leaving those uses stale. Rename the
+include's uses by hand together with the declaration.
 
 ## What it needs
 An index IS required. The project's DB lives at

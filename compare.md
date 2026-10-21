@@ -7,8 +7,7 @@ true -- without rereading it by eye.
 
 ## What it answers
 
-"Is this report still true?" A report that `Ask-Report.ps1 -Plain` (or
-`drag-lint ask`, plain or DocInsight) produced carries the exact question that made it on a
+"Is this report still true?" A report that `drag-lint ask` (plain or DocInsight) produced carries the exact question that made it on a
 `COMMAND` line. `compare` reads that line, asks the same question again through the
 current engine and diffs the two answers: a report by its normalised text, a forms
 CSV by row, a chart by its nodes and edges.
@@ -41,7 +40,7 @@ drag-lint compare --question <id> --target <T> --project <P.dproj> --save [--aut
 | `--format text\|json\|html` | Output format (default `text`); `--open` alone means `html`. |
 | `--output <file>` | Write there instead of stdout (HTML always goes to a file). |
 | `--open` | Open the HTML page in the default browser. |
-| `--db <file>` | Pin the index the new run reads. A question that also reads the SERVER or SQL-script index (`round-trip`, `lands-where`, `consumers`, `feeds-from`) pairs it from `report-pairs.json`, exactly as `ask` and `Ask-Report.ps1` do; no pair is exit 2 with their message. |
+| `--db <file>` | Pin the index the new run reads. A question that also reads the SERVER or SQL-script index (`round-trip`, `lands-where`, `consumers`, `feeds-from`) pairs it from `report-pairs.json`, exactly as `ask` does; no pair is exit 2 with its message. |
 
 Exactly one old side may be named: `--old`, `--in`, `--old-db` or `--auto`.
 
@@ -54,8 +53,7 @@ Who writes this field (drag-lint report who-writes) for OPERAT.NAME, asked on 20
 COMMAND who-writes -Target "OPERAT.NAME" -Project "C:\Projects\DB\ORM3\CLIENT\Micronite2027.dproj" -Depth 3
 ```
 
-`COMMAND <id> [-Target "v"] [-To "v"] (-Project "v" | -In "v") [-Depth n] [-Cap n]
-[-SurfaceCap n] [-Control "v"] [-Mode v] [-MaxRows n]` lists only the arguments the
+`COMMAND <id> [-Target "v"] [-To "v"] (-Project "v" | -In "v") [-Depth n] [-Cap n] [-SurfaceCap n] [-Control "v"] [-Mode v] [-MaxRows n]` lists only the arguments the
 caller gave explicitly, in that fixed order. In a unit the same two lines appear as
 `///` comment lines (the `COMMAND` line XML-escaped and never wrapped). A report
 without them is a legacy report: it parses with an empty time, engine and command,
@@ -135,10 +133,7 @@ question and target, newest 20, and are a local convenience, not a record.
 * A very long unbroken token in a report is cut for the HTML view; the diff still sees it.
 * In a chart, edges are identified by their endpoint titles, so two different edges
   between the same pair of nodes count as one.
-* The new answer comes from `charts\src\Ask-Report.ps1 -Plain` run in a PowerShell 7
-  child process; without `pwsh` the verb exits `2` with the reason. Its stdout is read
-  as UTF-8, which is what pwsh 7 writes to a redirected stdout (measured on pwsh 7.6);
-  no charts script emits a non-ASCII character today.
+* The new answer is produced in-process by the engine; no PowerShell is needed or started.
 * A forms CSV is compared only as two saved files (`--old a.csv --new b.csv`): no
   question reruns into a CSV, so `--old a.csv` alone has nothing to compare it with.
 * `--save --open` is refused: `--save` with no old side only takes a snapshot, and a
