@@ -7,7 +7,7 @@ once, rather than one project at a time.
 ## Running it from the CLI
 
 ```
-drag-lint document-all [--stubs|--apply|--json|--no-backup|--include-accessors] [--db PATH]
+drag-lint document-all [--stubs|--apply|--json|--no-backup|--include-accessors|--migrate-pure] [--db PATH]
 ```
 
 Like the other batch document modes, the default is facts-only: an empty
@@ -24,8 +24,7 @@ the compile closure restricted to that project's own roots (declared in
 `_D-RAG\drag-lint-project.json`).
 
 ## Reaching it in the IDE
-
-No IDE surface -- this is a CLI-only feature.
+In the IDE choose drag-lint > Generate & Export > Auto-Document Every Indexed Unit...
 
 ## What it needs
 

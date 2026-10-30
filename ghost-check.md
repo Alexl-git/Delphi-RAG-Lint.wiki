@@ -7,7 +7,7 @@ saving them to disk.
 
 ## Running it from the CLI
 ```
-drag-lint ghost-check <dproj> ( --unit <real.pas> --buffer <buf> | --overlays <manifest> ) [--platform win32|win64] [--format json|text]
+drag-lint ghost-check <dproj> ( --unit <real.pas> --buffer <buf> | --overlays <manifest> ) [--platform win32|win64] [--in-place] [--format json|text]
 ```
 `<dproj>` is the project to compile. Give either a single
 `--unit <real.pas> --buffer <buf>` pair, or an `--overlays <manifest>` file
@@ -15,9 +15,10 @@ listing multiple real-path/buffer-path pairs. `--platform` selects `win32`
 or `win64`. `--format` selects `json` or `text`.
 
 ## Reaching it in the IDE
-No menu item calls this directly. The plugin's editor code (Editor.pas:2489)
-shells out to this verb to compile the active project against unsaved buffer
-content, backing "Compile Buffer (unsaved)" and feeding "Compile & Diagnose".
+In the IDE choose drag-lint > Compile Buffer (unsaved). The plugin's editor code
+(RunGhostCheckAsync, DragLint.Plugin.Editor.pas) shells out to this verb to
+compile the active project against unsaved buffer content; the same call also
+feeds "Compile & Diagnose".
 
 ## What it needs
 Not needed, per the feature map's Index column.

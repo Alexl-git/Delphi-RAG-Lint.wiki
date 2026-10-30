@@ -13,10 +13,10 @@ its own documentation, paid per question; this one pays that cost once.
 
 ```
 drag-lint sql --query "SELECT ..." --db <file.sqlite> [--format text|json] [--json] [--limit N] [--timeout-ms N] [--output <file>]
-drag-lint sql --file <q.sql>       --db <file.sqlite> [--format text|json] [--json] [--limit N] [--timeout-ms N] [--output <file>]
+drag-lint sql --in <q.sql>       --db <file.sqlite> [--format text|json] [--json] [--limit N] [--timeout-ms N] [--output <file>]
 ```
 
-Pass **either** `--query` or `--file`, not both.
+Pass **either** `--query` or `--in`, not both.
 
 ## Reaching it in the IDE
 
@@ -61,7 +61,7 @@ write to `sqlite_master`, because that is the action SQLite authorizes first.
 | Flag | Meaning |
 |---|---|
 | `--query "<sql>"` | the statement to run |
-| `--file <q.sql>` | read the statement from a file instead |
+| `--in <q.sql>` | read the statement from a file instead |
 | `--db <file.sqlite>` | the index to query (required) |
 | `--limit N` | row cap; default 200 |
 | `--timeout-ms N` | wall-clock cap; default 10000. There is no "unlimited" -- pass a bigger number |
@@ -81,8 +81,9 @@ drag-lint schema --db <file.sqlite> --format json
 ```
 
 That carries every column plus, where the vocabulary is closed, the enumerated
-values -- `refs.kind` is exactly {`read`, `call`, `member-access`, `write`,
-`type_use`}, and `symbols.section` has three values, one of which is the empty
+values -- `refs.kind` is exactly {`attribute`, `call`, `di-resolve`,
+`di-unresolved`, `event-binding`, `member-access`, `read`, `sql_table_ref`,
+`type_use`, `write`}, and `symbols.section` has three values, one of which is the empty
 string. A query that assumes a value which does not exist returns nothing and
 reads like an answer. When a query does fail, the error names this command.
 

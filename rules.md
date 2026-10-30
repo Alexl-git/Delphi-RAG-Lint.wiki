@@ -4,8 +4,8 @@ Lists the full lint rule catalog: every rule drag-lint can check, with its
 category, and its default enabled/fixable status. Reach for it to see what a
 lint run can find, or to filter by category.
 
-The catalog currently holds 190 rules -- 160 enabled by default, 23 marked
-fixable -- across 16 categories. Of the 189, 137 are built-in and 53 are
+The catalog currently holds 290 rules -- 246 enabled by default, 111 marked
+fixable -- across 18 categories. Of the 290, 197 are built-in and 93 are
 external `.scm` rule files.
 
 ## Running it from the CLI
@@ -17,7 +17,7 @@ drag-lint rules [--json] [--category <name>] [--rules-dir <dir>]
 ## Reaching it in the IDE
 
 CLI+internal: the IDE's Options dialog loads this catalog by running
-`rules --json` internally, from `DragLint.Plugin.LintOptionsFrame.pas:88`.
+`rules --json` internally, from `ReloadCatalogAndConfig (DragLint.Plugin.LintOptionsFrame.pas)`.
 There is also a menu item that surfaces the catalog for one specific
 project: right-click a project in the Project Manager and choose
 "drag-lint: Project Rules..." -- see

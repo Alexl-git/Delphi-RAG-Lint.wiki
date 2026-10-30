@@ -6,10 +6,12 @@ circular references, or a project's dependency graph feels tangled.
 
 ## Running it from the CLI
 ```
-drag-lint cycles --db <file.sqlite> [--edges] [--causes] [--plan [--project <X.dproj>]] [--format json|text]
+drag-lint cycles --db <file.sqlite> [--edges] [--causes] [--plan [--project <X.dproj>]] [--f2047 [--unit <stem>]] [--format json|text]
 ```
 `--edges` and `--causes` add detail to the cycle report; `--plan` produces the
-refactoring playbook; `--format` selects `json` or `text` output. `--fix` makes the edits
+refactoring playbook; `--f2047` narrows the report to the interface-only cycles
+the compiler rejects with F2047 (`--unit <stem>` limits it to one unit's cycle);
+`--format` selects `json` or `text` output. `--fix` makes the edits
 for you -- see [Fix it mechanically](#fix-it-mechanically-cycles---fix) below.
 
 ## What `--plan` gives you
@@ -56,6 +58,7 @@ and proves them with the compiler.
 ```
 drag-lint cycles --fix --project <X.dproj> --db <file.sqlite> [--cycle <n> | --unit <stem>]
                  [--part a|b|all] [--apply] [--no-backup] [--no-reindex] [--no-compile]
+                 [--shadow-out <dir>] [--rsvars <rsvars.bat>]
                  [--platform win32|win64] [--library-db <lib.sqlite>] [--rules-dir <dir>]
                  [--format json|text]
 ```
@@ -89,7 +92,7 @@ nothing. A `--shadow-out` dir is never deleted. In the JSON, `shadow_kept` says 
 still exists after the run.
 
 **Apply.** `--apply` runs the same plan, then:
-1. the baseline build must pass (else `dirty-baseline`, nothing written);
+1. the baseline build must pass (else `dirty-baseline`, nothing written) -- except a baseline whose ONLY error is an `F2047 Circular unit reference` on a unit of the Part A group being fixed (owner ruling 2026-10-25): the plan is made anyway, `baseline.status` is `f2047-in-group`, and the build after the edit is the only proof;
 2. every file it touches is backed up as `<file>.BCK<n>` (the lowest free n) plus a
    `recovery.txt`, unless `--no-backup`;
 3. the edits are written and the project is built in place; one bounded repair (R4: a cast
@@ -112,9 +115,12 @@ group); an implementation-only one is Part B (one edge is cut). `--part a|b` ask
 after each iteration -- so it **needs `--apply` and refuses `--no-reindex`**.
 
 **Recipes.** Part A moves globals into a `<Declaring>.Untangle` leaf, as `--plan` describes.
-Part B cuts one edge: **R1** routine-call inversion (an edge that is exactly one routine whose
-signature types all live outside the cycle is called through a procedural variable declared in
-a leaf and assigned in the declaring unit's initialization section); **R2** member hand-over
+Part B cuts one edge: **R1** routine-call inversion (each routine on the edge whose signature
+types all live outside the cycle is called through a procedural variable declared in a leaf and
+assigned in the declaring unit's initialization section -- one `initialization` edit for all of
+them; since plan B3 an edge may carry several routines, and globals on the same edge that can move,
+or a plain type a signature names (enum, record, alias), move into the same `<Declaring>.Untangle`
+leaf first); **R2** member hand-over
 (an edge that is only `is` / `as` against one class plus reads of its members: the class
 implements an `I<Class>Surface` interface declared in its leaf, and the consumer uses
 `Supports` / `as`).
@@ -136,32 +142,58 @@ A refused group prints `Verdict: refused` and one `  - <kind>: <reason>` line pe
 The engine never guesses; every kind it can give:
 
 * **Run and gate:** `dirty-baseline` (the project does not build before any edit),
-  `no-compiler` (rsvars.bat missing; use `--no-compile` for a dry run), `compile-error` (the
-  project does not build after the edit; rolled back), `build-timeout` (the build did not
-  finish; rolled back), `build-error` (the build itself failed to run; rolled back, exit 2),
+  `no-compiler` (rsvars.bat missing; name it with `--rsvars <rsvars.bat>` for a Studio the registry /
+  BDS does not name, or use `--no-compile` for a dry run), `compile-error` (the
+  project does not build after the edit; rolled back), `build-timeout` (a build exceeded the `--build-timeout <s>` you set; rolled back), `cancelled` (the engine was asked to stand down -- IDE Cancel or `drag-lint shutdown --db <db>`; rolled back, exit 1), `build-error` (the build itself failed to run; rolled back, exit 2),
   `write-failed` (a write failed part-way; rolled back, exit 2), `stale-file` (a file changed
-  after it was indexed: reindex and retry), `anchor-mismatch` (a line the plan edits is not
+  after it was indexed: a dry run or `--apply --no-reindex` refuses -- reindex and retry;
+  `--apply` re-indexes once, re-plans and reports `reindex_before`, and refuses only a file
+  still stale after that), `anchor-mismatch` (a line the plan edits is not
   what the planner saw), `non-ascii-text` (an inserted line holds a non-ASCII character and
-  the file is ANSI), `outside-roots` (the plan would edit a file outside the project's own
+  the file is ANSI; a NEW unit holding such text is written UTF-8 with a BOM instead), `outside-roots` (the plan would edit a file outside the project's own
   roots).
 * **Plan:** `base-class` (a class whose bodies use the cycle would need a base class
-  extracted -- a manual step), `blocked-symbol` (a declaration the move needs cannot move: a
-  routine, a class whose method bodies use the cycle, an unrecognised declaration block),
-  `directive` (a compiler directive inside an edited region), `unresolved-edge` (the index
-  could not resolve what one unit of the group uses from another), `edge-still-used` (after
+  extracted -- a manual step; the base class stands in for the class at a const / value
+  parameter, a private `TArray<TX>` field, and -- plan B4 -- a local, a plain field `F: TX`, a
+  `TList<TX>` / `TObjectList<TX>` field and a property read through a method accessor, each only
+  when every use is on a closed whitelist; the refusal names the first site that is not. Plan B4-f:
+  an IMPLEMENTATION edge that no other recipe cuts is tried with the base class too (ranked after
+  R2), and there `X is TX` and `(X as TX).M` -- M pulled into the base, never assigned -- switch to
+  the base class as well; a hard cast `TX(X)` stays refused, the refusal naming its line),
+  `blocked-symbol` (a declaration the move needs cannot move: a
+  routine, a class whose method bodies use the cycle, an unrecognised declaration block -- an
+  indented `type` / `var` / `const` header and the same-line form `var GX: T = v;` are recognised),
+  `directive` (a conditional compiler directive inside an edited region; `{$REGION}`,
+  `{$ENDREGION}`, `{$WARN}`, `{$HINTS}` and `{$MESSAGE}` inside a uses clause are kept byte for
+  byte), `unresolved-edge` (the index could not resolve what one unit of the group uses from
+  another; an INTERFACE uses entry the interface uses for nothing is moved to the
+  implementation uses, or removed when nothing uses it, and the refusal stays only when a
+  lexical hit names an identifier and line), `edge-still-used` (after
   an R1 / R2 cut the consumer still uses the declaring unit for another name, so the uses
   entry -- and the edge -- would stay), `manual-edit` (the default for any edit the planner
   cannot make mechanically).
 * **R1 (routine-call inversion):** `not-a-routine`, `signature-in-cycle`,
   `overloaded-routine`, `signature-unknown`, `qualified-ref`, `routine-not-called`,
   `init-order`, `unsupported-directive`, `duplicate-identifier` (the leaf already declares the
-  pointer type or variable), `unit-leaves-program` (the declaring unit is used only by the
-  consumer and the program's `.dpr` does not list it: after the cut the linker drops it, its
-  initialization never assigns the pointer and the call is a nil call at run time -- add the
-  unit to the `.dpr` uses; a `DCCReference` alone does not link it).
-* **R2 (member hand-over):** `member-write`, `construction`, `class-method`, `class-ref`,
-  `type-decl`, `type-cast`, `other-ref`, `multiple-classes`, `member-unsupported`,
-  `duplicate-identifier`, `no-iinterface`, `ref-counted`, `receiver-unknown`, `cast-unseen`,
+  pointer type or variable differently and every suffix up to 99 is taken; an identical declaration is
+  reused, a different one gets the lowest free suffix). `unit-leaves-program` is NOT a refusal
+  any more (since 1.34.1): when the declaring unit is used only by the consumer and the
+  program's `.dpr` does not list it, the plan adds the unit to the `.dpr` uses (and a
+  `DCCReference` to the `.dproj` when absent), because after the cut the linker would drop it,
+  its initialization would never assign the pointer and the call would be a nil call at run time.
+* **R2 (member hand-over):** `member-write` (a plain write `F := v` is carried by a read/write
+  property with a one-line setter; `Inc` / `Dec(F)`, `F` passed to a var / out parameter and a
+  write into a record-typed member are refused), `construction`, `class-method` (an instance
+  method the consumer calls inside `with ... as TX do` is carried as an interface method, its
+  signature copied verbatim and dispatch to an override unchanged; a class method or a method
+  taken as a pointer is refused), `overloaded-routine`, `signature-in-cycle`, `class-ref`,
+  `type-decl`, `other-ref`, `multiple-classes`, `member-unsupported` (an inherited
+  member, a `default` array property or a write to an indexed property; a plain indexed property
+  is carried for reading, its index list verbatim), `duplicate-identifier` (the class has a `Get<M>`
+  that is not exactly `function Get<M>: <T>;` read by the property -- that one is reused -- or the
+  leaf declares `I<Class>Surface` differently with every suffix taken; an identical interface is
+  reused, a different one gets the lowest free suffix), `no-iinterface`, `ref-counted`, `receiver-unknown`, `cast-unseen`
+  (no IInterface ancestor outside the cycle; the walk continues past one declared inside it),
   `exception-semantics`, `ancestry-unknown`, `with-member`, `unresolved-qualified-type`,
   `type-unresolved`, `leaf-uses-cycle`.
 
@@ -174,28 +206,44 @@ refusals above name, stay human decisions.
 
 ### Per-file finding
 
-`lint <file> --db <db> --format json` reports `circular-uses` on every unit of a cycle, with
+`lint <file> --db <db> --format json` reports `circular-uses` on every unit of a cycle, at the
+first intra-cycle `uses` entry of that file (implementation section preferred), with
 `"fix_hint": "cycles --fix --project \"<X.dproj>\" --db \"<db>\" --unit <stem>"`; `lint-all`
 keeps one finding per cycle and no hint.
 
+## The extended example: what DL does, what it reports, what you do
+
+`docs\examples\cycle-lab` extends `circular-demo` with the shapes `cycles --fix` refuses, one small
+unit pair each, plus `illegal\` (a project the compiler rejects). Replay it with `run-lab.sh`.
+Measured on 1.36.0-alpha; the playbook text alone was handed to Haiku.
+
+| Layer | What happens | Cases |
+|---|---|---|
+| DL fixes (compile-gated, `cycles --fix --apply`) | Part A leaf units; the build and the program output stay identical | the four circular-demo groups, LabInit, LabExc |
+| DL reports, you cut by hand | `Verdict: refused` with the kind and line, or `Nothing can be moved mechanically` + a MANUAL list | LabVar, LabCtor, LabRc, LabCls (`blocked-symbol`), LabDir, LabGuard (`directive`) |
+| DL reports only | `cycles --f2047` names both interface edges and symbols; `--fix --apply` rolls back (F2047 stays) | `illegal\` |
+| DL does not see it | `uses {$I file.inc}`: parse error at index time, no cycle line | LabInc |
+
+Haiku (playbook only, no shell): the build stayed green and the output identical, but of the six
+refused groups only LabDir (delete the unused guarded entry), LabCls (class and metaclass merged into
+one new unit) and `illegal\` (both classes merged into one unit, forward `TIllOrder = class;`) ended
+without a cycle. For LabVar, LabGuard, LabCtor and LabRc it moved one class into a `*.Untangle` unit
+that still uses its partner in the interface: the cycle only changed name. Rule for the manual step:
+a cut counts only when `cycles` stops printing "has interface coupling" for the pair, not when the
+project compiles.
 ## Reaching it in the IDE
 * drag-lint > Uses & Dependencies > Circular Uses Report (cycles + fix plan)...
 * drag-lint > Uses & Dependencies > Fix Circular Uses Mechanically (dry run)... -- a dry
   run only (the engine picks the group; no `--apply` from a menu click). Save first: the
   engine plans and compiles from the files on disk.
-* View > Tool Windows > drag-lint > Uses & Deps tab, section *This project -- Circular uses
+* The drag-lint tool window (View > Tool Windows), Uses & Deps tab, section *This project -- Circular uses
   (cycles --fix)*: one row per group, Dry run / Apply buttons. Apply asks first (Yes / No,
   default No), like the Structure tree.
 * drag-lint Structure window, Diagnostics tree, right-click a `circular-uses` finding:
   *Fix this cycle (dry run)...* and *Apply cycle fix...* (a dry run, your confirmation, then
   `--apply`).
 
-Every IDE-started run passes the IDE's active platform as `--platform`. The IDE gives each
-cycle-fix job a 120 minute limit: above the longest run the engine's own limits allow one
-`--apply` (three builds of up to 30 minutes -- baseline, after, one repair rebuild -- plus a
-re-index and a `cycles` run of up to 10 minutes each), so the engine always times out and
-rolls back first; a kill by the IDE would bypass the rollback. A `--part all` iteration gets
-the same 120 minutes.
+Every IDE-started run passes the IDE's active platform as `--platform`. There is no time limit: `--build-timeout <s>` sets one per build (default 0 = none). Cancel on the status strip asks the engine to stand down: it kills the build, rolls back, exits 1 *cancelled -- rolled back*; only an engine still running after 90 s is killed. `--part all` forwards the request.
 
 ## What it needs
 Required. You must have indexed the project before running this -- cycle

@@ -76,7 +76,7 @@ copy race twice to short-lived engines started by other sessions.
 
 | Flag | Meaning |
 |---|---|
-| `--seconds N` | hold length; default 120, clamped to 1..3600 |
+| `--seconds N` | hold length; default 120; a value below 1 (or not a number) means 120, a value above 3600 is capped at 3600 |
 | `--resume` | clear the hold immediately |
 | `--status` | report whether a hold is active; changes nothing |
 | `--json` | emit the stable `ide-release/1` document |
@@ -125,3 +125,31 @@ backoff, which absorbs it.
 The VS Code client is unaffected -- since extension v1.4 it runs its own
 private copy of the engine and never touches the deployed binary. See
 [EDITORS](https://github.com/Alexl-git/Delphi-RAG-Lint/blob/main/docs/EDITORS.md).
+
+## The full update sequence (DEC-13, 2026-10-28)
+
+Replacing a running engine -- the installer swapping an old install, or
+`build\stage-engine.ps1` deploying a fresh build -- is a CHANNEL stop first and
+a kill only as the last resort:
+
+1. `drag-lint ide-release --seconds N` -- the IDE plugin stops respawning.
+2. The maintenance verb with `--all --wait 30` (see the shutdown feature page) --
+   every engine of this user that listens on the control channel is asked to
+   stand down: `lsp`, `cycles --fix`, and (since DEC-13) the long one-shot runs
+   `index` (single root, `--project`, `--all` with its `--jobs` pool) and `lint-all`.
+   * `index` stops BETWEEN FILES, at the storage layer's file-transaction gate:
+     no file row is half written, the WAL is checkpointed and the connection
+     closed (no `-wal`/`-shm` sidecar), the resolver stamp is cleared so the
+     resume re-derives every edge, and the process exits **4** (stood down, did
+     not finish). The same command resumes.
+   * `lint-all` stops between files, prints the findings so far marked PARTIAL
+     on stderr, exits **4**; project-wide rules did not run.
+   * `sql` does not listen: one guarded SELECT, a kill is harmless.
+3. Anything still holding the image after the wait: `stage-engine.ps1` refuses
+   when an `index` run is still alive (it did not comply), and otherwise kills
+   only the processes running the target image, then retries the copy.
+4. The installer (`installer\drag-lint.iss`, `PrepareToInstall`) runs steps 1-2
+   against the previous install's `drag-lint.exe` before Restart Manager is
+   consulted; an old engine without the channel is a no-op.
+
+Guard: `tests\autotest\run_control_channel_guard.ps1` (sections W and ST).

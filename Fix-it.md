@@ -21,7 +21,7 @@ then right-click the tree node for a finding and choose "Fix it".
 The menu item runs `lint` with the autofix flags:
 
 ```
-drag-lint lint --file <path.pas> --fix --fix-line <L> --fix-rule <rule-id> --apply
+drag-lint lint --in <path.pas> --fix --fix-line <L> --fix-rule <rule-id> --apply
 ```
 
 `--fix-line` and `--fix-rule` narrow the fix to the ONE finding you
@@ -32,7 +32,7 @@ either (a stale owning index is reported `index=stale`, not reindexed). With
 [Multi-Project-Rename](Multi-Project-Rename)).
 
 Only rules marked fixable can be auto-fixed. `drag-lint rules --json`
-reports a `fixable` field per rule; 23 of the 190 rules are fixable.
+reports a `fixable` field per rule; 110 of the 290 rules are fixable.
 
 ## Unused units (`unused-unit-in-uses`)
 
@@ -62,7 +62,7 @@ drag-lint uses-fix <Unit.pas> --project <App.dproj> --db <App.sqlite> --platform
 * On a NAMING finding (`const-casing`, `type-name-prefix`,
   `local-var-casing`, ...) "Fix it" RENAMES the symbol -- its declaration and
   every use the project index knows about (e.g. `wrStr` -> `WrStr`). Asking for
-  that ONE finding is the opt-in. It needs the project index, and is not
+  that ONE finding is an explicit request and wins even over `"autofix_off"`. It needs the project index, and is not
   offered without one. A naming fix runs a PREVIEW first (nothing written):
   when the unit is compiled by two or more indexed projects, a confirmation
   lists every one of them and the rename happens in all of them or in none --
@@ -85,14 +85,16 @@ drag-lint uses-fix <Unit.pas> --project <App.dproj> --db <App.sqlite> --platform
 
 ## What it needs
 
-No index required -- `lint --file` works on a single file. (An index is
-still needed for the Structure form itself to populate.)
+A plain fixable rule needs no index -- `lint --in` works on a single file.
+A NAMING fix (it renames every use) and `unused-unit-in-uses` (the
+compiler-verified `uses-fix`) DO need the project index, as described above.
+(An index is also needed for the Structure form itself to populate.)
 
 ## Example
 
 Dry run first, to see what would change:
 ```
-drag-lint lint --file C:\Projects\MyApp\Unit1.pas --fix
+drag-lint lint --in C:\Projects\MyApp\Unit1.pas --fix
 ```
 Typical output when nothing is fixable:
 ```
@@ -100,5 +102,5 @@ autofix: no fixable findings (of 13 finding(s))
 ```
 Then apply one specific finding:
 ```
-drag-lint lint --file C:\Projects\MyApp\Unit1.pas --fix --fix-line 42 --fix-rule bare-except --apply
+drag-lint lint --in C:\Projects\MyApp\Unit1.pas --fix --fix-line 42 --fix-rule self-assignment --apply
 ```

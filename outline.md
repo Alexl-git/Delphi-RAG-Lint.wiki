@@ -6,9 +6,9 @@ feeds the Structure tree.
 
 ## Running it from the CLI
 ```
-drag-lint outline --file <path.pas> [--db <path>] [--format text|json]
+drag-lint outline --in <path.pas> [--db <path>] [--format text|json]
 ```
-`--file <path.pas>` is the unit to outline. `--db <path>` is optional;
+`--in <path.pas>` is the unit to outline. `--db <path>` is optional;
 without it the database is resolved **from the file being read**. `--format`
 selects `text` or `json`.
 
@@ -40,10 +40,10 @@ declaration BOTH stay listed, and the stub row is tagged `[forward -> line N]`
 declaration. A lone stub with no completion in the unit is still a class.
 
 ## Reaching it in the IDE
-No menu item calls this directly. The plugin's structure cache
-(StructureCache.pas:338) shells out to this verb to populate the Structure
-form/tree used by "Show Structure" and the drag-lint Panel (dockable),
-caching the result per file.
+In the IDE choose drag-lint > Show Structure. The plugin's structure cache
+(TDragLintStructureCache.GetSymbolsForFile, DragLint.Plugin.StructureCache.pas)
+shells out to this verb to populate the Structure form/tree used by that item
+and by the drag-lint Panel (dockable), caching the result per file.
 
 ## What it needs
 Optional, per the feature map's Index column.
@@ -51,7 +51,7 @@ Optional, per the feature map's Index column.
 ## Example
 Illustrative only:
 ```
-drag-lint outline --file C:\Projects\MyApp\frmOrders.pas --db C:\Projects\MyApp\_D-RAG\MyApp.sqlite --format json
+drag-lint outline --in C:\Projects\MyApp\frmOrders.pas --db C:\Projects\MyApp\_D-RAG\MyApp.sqlite --format json
 ```
 This would print the symbol outline of `frmOrders.pas` as JSON -- the same
 data the Structure form displays as a tree.
