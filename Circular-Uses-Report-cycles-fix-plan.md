@@ -149,8 +149,7 @@ The engine never guesses; every kind it can give:
   after it was indexed: a dry run or `--apply --no-reindex` refuses -- reindex and retry;
   `--apply` re-indexes once, re-plans and reports `reindex_before`, and refuses only a file
   still stale after that), `anchor-mismatch` (a line the plan edits is not
-  what the planner saw), `non-ascii-text` (an inserted line holds a non-ASCII character and
-  the file is ANSI; a NEW unit holding such text is written UTF-8 with a BOM instead), `outside-roots` (the plan would edit a file outside the project's own
+  what the planner saw), `non-ascii-text` (an inserted line holds a character the ANSI code page of the file cannot hold, in a comment or an identifier -- inside a string literal it is written as a numeric code, `'a'#20013'b'`, instead; a NEW unit holding such text is written UTF-8 with a BOM instead), `outside-roots` (the plan would edit a file outside the project's own
   roots).
 * **Plan:** `base-class` (a class whose bodies use the cycle would need a base class
   extracted -- a manual step; the base class stands in for the class at a const / value
@@ -187,8 +186,17 @@ The engine never guesses; every kind it can give:
   method the consumer calls inside `with ... as TX do` is carried as an interface method, its
   signature copied verbatim and dispatch to an override unchanged; a class method or a method
   taken as a pointer is refused), `overloaded-routine`, `signature-in-cycle`, `class-ref`,
-  `type-decl`, `other-ref`, `multiple-classes`, `member-unsupported` (an inherited
-  member, a `default` array property or a write to an indexed property; a plain indexed property
+  `type-decl` (a declaration of the class type other than a routine local `V: TX;` alone on
+  its line -- since 1.42 such a local is retyped to the interface when every use of it is
+  `V := X as TX`, `V := nil`, `Assigned(V)`, a compare with nil or `V.M` with M a member the
+  interface carries; a field, a parameter, a global, an inline `var`, `A, B: TX` and any other
+  use of the local, `V.Free` or `FreeAndNil(V)` included, still refuse), `other-ref`, `multiple-classes` (since 1.42 an edge through several
+  classes is cut with one interface per class, see below; only `with` bodies of two different classes that overlap, nested or as one
+  `with X as TA, Y as TB do`, and an edge that names no class at all still refuse), `member-unsupported` (an inherited
+  member that no ancestor declared in the class's own unit declares, or one that is `strict private`
+  there -- since 1.42 a member of a same-unit ancestor is carried like an own one, its getter reading
+  it by name, and an ancestor that already declares `Get<M>` / `Set<M>` refuses `duplicate-identifier`;
+  a member of a library ancestor read inside a `with` body still refuses `with-member` --, a `default` array property or a write to an indexed property; a plain indexed property
   is carried for reading, its index list verbatim), `duplicate-identifier` (the class has a `Get<M>`
   that is not exactly `function Get<M>: <T>;` read by the property -- that one is reused -- or the
   leaf declares `I<Class>Surface` differently with every suffix taken; an identical interface is
@@ -197,6 +205,54 @@ The engine never guesses; every kind it can give:
   `exception-semantics`, `ancestry-unknown`, `with-member`, `unresolved-qualified-type`,
   `type-unresolved`, `leaf-uses-cycle`.
 
+### An edge through several classes (R2, since 1.42)
+
+When the consumer tests or casts against more than one class of the used unit, each class that is an
+`is` / `as` operand gets its own interface `I<Class>Surface` in the same leaf, with its own GUID, its own
+getters and setters, and every use site is retyped to its own interface; a consumer line naming two classes
+is rewritten for both. The output is deterministic: classes are taken in name order and the GUID derives from
+leaf + interface name.
+
+* **All or nothing.** Every R2 check runs per class. The first class refused refuses the whole edge, under
+  that class's own refusal kind, and the reason names the class (`class `TZed`: no ancestor ...`). No
+  interface of the other classes is planned, so nothing is half-applied.
+* **A member two classes can reach** is carried by each: `TA` and `TB` sharing a same-unit ancestor's member
+  each get a getter, and a member of `TA` is also on the interface of a descendant `TB` of `TA` when both are on
+  the edge, even if only `TA`'s uses read it. `X is TA` stays true for a `TB`, because `TB` inherits `TA`'s
+  interface. A `Get<M>` that already exists on the ancestor therefore refuses `duplicate-identifier` on the
+  descendant; split the edge by hand if that hits you.
+* **An existing leaf** is settled per interface: an identical declaration is reused, a different one takes the
+  lowest suffix free in the leaf and on the edge, and the others are not affected.
+* **Still refused:** `multiple-classes` for `with` bodies of two different classes that overlap (a bare name
+  there has two candidates, which the check of one interface cannot judge; split the `with` first) and for an
+  edge that names no class at all; `with-member` for a member of a library ancestor used inside a `with` body.
+* `--plan`, `tools\follow-cycle-plan.ps1` and `--fix --apply` apply the same bytes; guard
+  `tests\autotest\run_cyclefix_r2_multiclass_dcc.ps1`.
+
+### What the fix handles when names or call shapes already exist
+
+These cases used to refuse and are now applied (lane CYC-C), or are predicted the same way by `--plan` (CYC-B):
+
+* **Names already in the leaf (routine-call inversion).** If the leaf unit already declares the pointer
+  names, identical `T<Routine>Ptr` / `<Routine>Ptr` text is reused and nothing is inserted; different text gets
+  the lowest free `<Routine>Ptr2`, `Ptr3` ... instead of `duplicate-identifier`. For an interface extraction
+  an identical `I<Class>Surface` is reused and a different one takes the lowest free suffix; an existing
+  `Get<M>` is reused only when it is exactly `function Get<M>: <T>;` and the property reads through it
+  (any other still refuses).
+* **Call shapes.** `B.Foo(...)` (the inverted routine qualified by its unit) and `X := Foo` (an assigned value)
+  are redirected to the pointer under the same initialization-order check. `@Foo`, `@B.Foo` and any other
+  `B.X` still refuse.
+* **Overloads.** An overloaded routine is bound when the overload the index bound admits the argument count of
+  every call, no other overload admits any, and none has a default parameter; otherwise `overloaded-routine` stays.
+* **Source layout.** An indented `type` / `var` / `const` header (indented less than its declarations) and the
+  same-line forms `var GX: T = v;` / `type TR = record` are recognised. A final `end.` followed by a block comment is
+  still the final `end.`; a class heritage spread over several lines is read up to its closing `)`. An unbalanced
+  heritage still refuses `manual-edit`.
+* **Plan agrees with fix.** A routine edge whose signature names a type that Part A already moves is predicted as
+  cut by routine-call inversion (not `signature-in-cycle`) when Part B is re-run,.
+
+Still manual: type declarations and type casts of the moved name, several classes in one move, unsupported
+members, unresolved types, non-ASCII text in a comment or an identifier (in a string literal it becomes a `#code`).
 ### What stays manual
 
 A refused group is yours: `--plan` still prints the playbook and the standard remedy for it,
@@ -243,7 +299,7 @@ project compiles.
   *Fix this cycle (dry run)...* and *Apply cycle fix...* (a dry run, your confirmation, then
   `--apply`).
 
-Every IDE-started run passes the IDE's active platform as `--platform`. There is no time limit: `--build-timeout <s>` sets one per build (default 0 = none). Cancel on the status strip asks the engine to stand down: it kills the build, rolls back, exits 1 *cancelled -- rolled back*; only an engine still running after 90 s is killed. `--part all` forwards the request.
+Every IDE-started run passes the IDE's active platform as `--platform`. There is no time limit: `--build-timeout <s>` sets one per build (default 0 = none). Instead the run shows its progress: while it waits on a build, a re-index or a child run, the status strip reads e.g. *cycles --fix: baseline build 45 s* (the engine heartbeat), and on the command line stderr says `cycles --fix: <step> -- started`, then every 10 s `cycles --fix: <step> -- <n> s (no time limit; Cancel, or drag-lint shutdown --db "<db>", stops it)`; stdout keeps only the result. Cancel on the status strip asks the engine to stand down: it kills the build, rolls back, exits 1 *cancelled -- rolled back*; only an engine still running after 90 s is killed. `--part all` forwards the request.
 
 ## What it needs
 Required. You must have indexed the project before running this -- cycle

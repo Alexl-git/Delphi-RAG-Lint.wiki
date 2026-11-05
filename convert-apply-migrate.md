@@ -43,7 +43,9 @@ in the code, not a member of a converted instance:
   literals. `items[]` kind `migrate-applied` (no instance).
 * The target `New` must resolve in a supplied `--db` (the platform library or
   the project index); otherwise each site is a `migrate-check` and nothing is
-  renamed. The `Old` side is trusted: a type no index knows any more is still
+  renamed, plus ONE rule-level `migrate-check` (line 0) per rule (1.42 MIGTGT,
+  owner ruling 2026-10-28) -- the converter's editor shows it as a warning mark on
+  the `#migrate` line. The `Old` side is trusted: a type no index knows any more is still
   renamed.
 * Two enums: each member of `Old` is mapped to the member of `New` with the
   same name after the lowercase prefix (`dcrHourGlass` -> `gcrHourGlass`),
@@ -55,8 +57,34 @@ in the code, not a member of a converted instance:
   `migrate-check` per site.
 * The unit declaring `New` is added to uses (the interface uses when a site is
   there).
+* No component instance needed (1.42): a unit with NO sibling `.dfm`, or a
+  `.dfm` no `#convert` block matches, still gets its identifier `#migrate`
+  sites renamed (`component_part` reads as before: `skipped-no-dfm`, `skipped-no-instances` or `applied`). A unit
+  with no `#migrate` site keeps the old answer (`sibling .dfm not found`,
+  exit 1; `no convertible instances found`).
 Gate: `info --json` -> `capabilities.migrate_identifiers: true`.
-Guard: `tests\autotest\run_convert_apply_migrate_type.ps1`.
+Guards: `tests\autotest\run_convert_apply_migrate_type.ps1`; inherited `[n]` headers, a
+whole-streamed collection and a file-scope `#migrate` in one D5-shaped child:
+`tests\autotest\run_convert_apply_inherited_collection.ps1`.
+## Output contract for consumers (G1, G2, G5)
+
+The engine stands behind these statements for the `#migrate` items of `convert-apply --json`
+(confirmed by bytes 2026-10-23). A consumer such as the rules editor may rely on them.
+
+* **Item texts are verbatim (G1).** `access_sites[]`, `todos[]` and `warnings[]` hold the item `text`
+  verbatim, one entry per item, so a consumer may match on the exact text. The engine does not reword an
+  item without a version note.
+* **Silences (G2).** (a) A block with no converted instance in the unit yields no item for any of its lines
+  (a scoped line in such a block is silent too). (b) `#migrate X -> X` (identity) yields no item; the editor's
+  pre-check speaks for identity, the engine stays silent. (c) A `#migrate` line before the first header
+  yields no item.
+* **Block extent (G5).** A block is a header line up to the next header line or the end of the file. Blank
+  lines and comments inside a block are not separately specified; a consumer must not depend on them.
+
+Also shipped from the same list (no action): the native deliberate-break status (G4), `rules_file` on
+`pas_uses` rows (G7), `DL_NONE` left out of the uses reconciliation (G8), `from_type` / `to_type` filled (G9),
+a diagnostic for the `with` site (G10) and `old_value` on `migrate-check` items (G11). Open ask for a later
+slice: `convert-validate` echoing the refusal text per `#migrate` line, so it is visible before a run.
 ## Gate
 `drag-lint info --json` -> `capabilities.migrate_members: true`.
 Contract for the converter editor: `docs/NOTICE-2026-10-19-c18-slice1-migrate.md`.
