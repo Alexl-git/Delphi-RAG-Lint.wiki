@@ -4,6 +4,25 @@ Finds `uses` cycles among indexed units and, on request, proposes a followable
 refactoring plan to break them. Reach for it when the compiler is fighting
 circular references, or a project's dependency graph feels tangled.
 
+This works because of the thorough index of the Delphi platform library (RTL, VCL and the rest) and of your
+project: every unit, `uses` edge, symbol and reference is already in a local SQLite database, so the engine knows
+which symbol ties a cycle together and who uses it. The work runs locally and needs no AI and no internet:
+`cycles`, `--plan` and `--fix` make no network call and no model call. The only programs they start are your own
+Delphi compiler build (`msbuild`, to prove the edit) and this same engine re-indexing the project. A model can
+follow the `--plan` playbook (measured below), but that is optional.
+
+## Step by step
+1. Index the project once (and again after every edit outside this tool):
+   `drag-lint index --project <X.dproj> --db <db>`
+2. See the groups: `drag-lint cycles --db <db> --causes`. An interface-coupled group is Part A, an
+   implementation-only one is Part B.
+3. Dry run, no source file written (it does build the project first):
+   `drag-lint cycles --fix --project <X.dproj> --db <db> [--unit <stem>]`. Exit 0 = the engine can do it, 1 = refused with a named kind (see
+   [Refusal kinds](#refusal-kinds)).
+4. Apply: the same command plus `--apply` (every touched file is first backed up as `<file>.BCK<n>`; a compile
+   error rolls everything back; after a rollback rebuild the project). Then run `drag-lint cycles --db <db>`: it
+   prints what the plan predicted, and the next group is the next run.
+5. A refused group: `drag-lint cycles --db <db> --plan > cycle-plan.md` prints the by-hand playbook.
 ## Running it from the CLI
 ```
 drag-lint cycles --db <file.sqlite> [--edges] [--causes] [--plan [--project <X.dproj>]] [--f2047 [--unit <stem>]] [--format json|text]
@@ -159,7 +178,8 @@ The engine never guesses; every kind it can give:
   an IMPLEMENTATION edge that no other recipe cuts is tried with the base class too (ranked after
   R2), and there `X is TX` and `(X as TX).M` -- M pulled into the base, never assigned -- switch to
   the base class as well; a hard cast `TX(X)` stays refused, the refusal naming its line),
-  `blocked-symbol` (a declaration the move needs cannot move: a
+  `ctor-inversion-surface` (since 1.44: the consumer constructs the class and the constructor inversion does not cover
+  the site, see below; the reason names the line), `blocked-symbol` (a declaration the move needs cannot move: a
   routine, a class whose method bodies use the cycle, an unrecognised declaration block -- an
   indented `type` / `var` / `const` header and the same-line form `var GX: T = v;` are recognised),
   `directive` (a conditional compiler directive inside an edited region; `{$REGION}`,
@@ -169,13 +189,13 @@ The engine never guesses; every kind it can give:
   implementation uses, or removed when nothing uses it, and the refusal stays only when a
   lexical hit names an identifier and line), `edge-still-used` (after
   an R1 / R2 cut the consumer still uses the declaring unit for another name, so the uses
-  entry -- and the edge -- would stay), `manual-edit` (the default for any edit the planner
+  entry -- and the edge -- would stay), `coupling-remains` (since 1.43: the moved declarations of two units need each other and cannot share one new unit, see below, or the plan's own prediction still shows the interface coupling; before 1.43 such a plan printed `mechanical`), `manual-edit` (the default for any edit the planner
   cannot make mechanically).
 * **R1 (routine-call inversion):** `not-a-routine`, `signature-in-cycle`,
-  `overloaded-routine`, `signature-unknown`, `qualified-ref`, `routine-not-called`,
-  `init-order`, `unsupported-directive`, `duplicate-identifier` (the leaf already declares the
+  `overloaded-routine`, `signature-unknown`, `qualified-ref` (a name qualified by the declaring unit that the plan can neither redirect nor move: another routine of that unit, or the inverted routine in a shape it cannot rewrite, such as `@Unit.Foo`; `Unit.Foo(2)` of the inverted routine itself becomes `FooPtr(2)`, a comment or a string is not a use, and a global moves and is rewritten, see below), `name-shadowed` (since 1.44: a line to rewrite also holds `Foo` bound to something else, a nested routine, a method or a parameter, as in `Foo(1); Unit.Foo(2);`, or `Unit` there is a local of the consumer; the rewrite works on the text of the line, so it would call the pointer instead; on separate lines the plan is sound and goes ahead), `routine-not-called` (`@F`, a parameterless function as an argument, an argument on a line of its own; a routine passed as a whole argument is redirected, see below),
+  `init-order` (the consumer's initialization section runs the call), `finalization-order` (since 1.43: the consumer's finalization section runs the call, and the declaring unit, finalized first after the cut, has statements in its finalization section or a variable of a type the compiler may finalize), `unsupported-directive`, `duplicate-identifier` (the leaf already declares the
   pointer type or variable differently and every suffix up to 99 is taken; an identical declaration is
-  reused, a different one gets the lowest free suffix). `unit-leaves-program` is NOT a refusal
+  reused, a different one gets the lowest free suffix; since 1.44 also when the consumer, the declaring unit or a class member already declares `FooPtr`, which would win over the pointer). `unit-leaves-program` is NOT a refusal
   any more (since 1.34.1): when the declaring unit is used only by the consumer and the
   program's `.dpr` does not list it, the plan adds the unit to the `.dpr` uses (and a
   `DCCReference` to the `.dproj` when absent), because after the cut the linker would drop it,
@@ -191,12 +211,11 @@ The engine never guesses; every kind it can give:
   `V := X as TX`, `V := nil`, `Assigned(V)`, a compare with nil or `V.M` with M a member the
   interface carries; a field, a parameter, a global, an inline `var`, `A, B: TX` and any other
   use of the local, `V.Free` or `FreeAndNil(V)` included, still refuse), `other-ref`, `multiple-classes` (since 1.42 an edge through several
-  classes is cut with one interface per class, see below; only `with` bodies of two different classes that overlap, nested or as one
-  `with X as TA, Y as TB do`, and an edge that names no class at all still refuse), `member-unsupported` (an inherited
+  classes is cut with one interface per class, see below), `member-unsupported` (an inherited
   member that no ancestor declared in the class's own unit declares, or one that is `strict private`
   there -- since 1.42 a member of a same-unit ancestor is carried like an own one, its getter reading
   it by name, and an ancestor that already declares `Get<M>` / `Set<M>` refuses `duplicate-identifier`;
-  a member of a library ancestor read inside a `with` body still refuses `with-member` --, a `default` array property or a write to an indexed property; a plain indexed property
+  a member of a library ancestor named inside a `with` body is carried too, see below --, a `default` array property or a write to an indexed property; a plain indexed property
   is carried for reading, its index list verbatim), `duplicate-identifier` (the class has a `Get<M>`
   that is not exactly `function Get<M>: <T>;` read by the property -- that one is reused -- or the
   leaf declares `I<Class>Surface` differently with every suffix taken; an identical interface is
@@ -204,6 +223,92 @@ The engine never guesses; every kind it can give:
   (no IInterface ancestor outside the cycle; the walk continues past one declared inside it),
   `exception-semantics`, `ancestry-unknown`, `with-member`, `unresolved-qualified-type`,
   `type-unresolved`, `leaf-uses-cycle`.
+
+### Four shapes that are cut since 1.43
+
+* **Two units whose moved types need each other (the F2047 shape, `cycle-lab\illegal`).** One new
+  unit per source would use the other in its interface, which is F2047 again. They share ONE new unit,
+  `<First>.Untangle`, in one `type` block: a class or interface used before its place gets a forward
+  declaration (`TIllOrder = class;`); an ancestor, a record held by value and every other type comes
+  complete first. Both old `uses` entries are removed. Only plain types without bodies merge, in new
+  units: a const or variable in the set, a class with method bodies, a generic class, an existing leaf or
+  a by-value loop refuses `coupling-remains`.
+* **`finalization` is not `initialization`.** `init-order` used to count the finalization section:
+  a routine named there runs long after the pointer is assigned. It can still run too late, for another
+  reason: the declaring unit keeps using the consumer, so it is finalized FIRST. The call is planned only
+  when that cannot be seen (no statement in the declaring unit's finalization section, and every variable
+  of a type known to need no finalization: an ordinal, a float, a pointer, a class, a plain procedural
+  type); otherwise `finalization-order`. The check reads the declaring unit only, not what the routine
+  calls.
+* **`Unit.GVar`.** A qualified name is no reference in the index. A global of the declaring unit that the
+  consumer names qualified now moves with the edge, and every code occurrence of `<Unit>.<Name>` of a moved
+  declaration, in the source and in every unit that uses it (Part A and Part B), becomes
+  `<Unit>.Untangle.<Name>`. Strings and comments stay. A `Unit.Y` that does not move keeps the uses entry (in an interface declaration that means `coupling-remains`, before any build; since 1.44 this includes a subrange bound, `array[0..Unit.cMax]`, whose `..` used to hide the name, so the entry was removed and the build failed with `E2242`),
+  and on an R1 edge a qualified routine other than the inverted one still refuses `qualified-ref`; `Unit.Foo(2)` of the inverted routine goes through the pointer.
+* **A routine passed as an argument (`AddItem(x, Foo)`).** The pointer is passed instead: a procedural
+  type or a method reference with the same parameters takes it, under the same order checks as a call.
+  It holds for a procedure, and for a function with a required parameter. A parameterless function as an
+  argument is its RESULT, so that stays refused.
+
+### Constructor inversion (since 1.44)
+
+A class whose bodies use the cycle cannot move, and a consumer that constructs it used to refuse `blocked-symbol`
+(`TX.` is the class itself). Now the constructor goes through a pointer, in the R1 shape, next to the base class:
+
+```pascal
+// the leaf
+TXBase = class(TAnc) ... end;               // the members the consumer uses; methods `virtual; abstract;`
+TNewTXPtr = function(<ctor params>): TXBase;
+var NewTXPtr: TNewTXPtr;
+
+// TX's unit
+function NewTX(<ctor params>): TXBase; begin Result := TX.Create(<names>); end;
+initialization
+  NewTXPtr := NewTX;
+
+// the consumer: `FX: TX;` becomes `FX: TXBase;`, `FX := TX.Create(a);` becomes `FX := NewTXPtr(a);`
+```
+
+Same constructor, same arguments, same owner, one indirection. The parameter list is verbatim, default values
+included; an inherited constructor (`TDataModule.Create(AOwner)`) is read from the platform library. The consumer loses
+its `uses` of TX's unit, so for an edge this usually ends the cycle rather than only its interface coupling.
+
+Only this closed set is planned, every other site refuses `ctor-inversion-surface` and names the line (on an implementation edge the kind stays R2's `construction`, and the reason adds `through a base class: refused: ctor-inversion-surface -- ...`):
+
+* the call is `S := TX.<ctor>[(args)]` as a whole statement, S a field or local of type TX that switches to the base class;
+* every other use of S is on the base class whitelist: a member read, a call of a method pulled into the base,
+  `Free`, `FreeAndNil(S)`, `Assigned(S)`, a nil test, a store to or from another such slot;
+* one constructor per class, not overloaded, every parameter type a plain name that is a System built-in or
+  lives in a unit outside the cycle that the interface of TX's unit already uses;
+* the program lists TX's unit (nothing else may use it after the cut, and its initialization assigns the pointer);
+* the consumer's initialization section neither holds the call nor names the routine that makes it, its finalization
+  does not hold it (`init-order`'s check of R1).
+
+Stays refused on purpose: a temporary (`TX.Create(nil).Show`, `with TX.Create do`), `Result := TX.Create`, a global or
+a property of the class type, the slot passed as an argument, a property written through it, `TX.ClassMethod`
+(`blocked-symbol` as before), a class reference as a value (`Application.CreateForm(TX, V)`), an `override` the base
+class would have to carry, `var` / `out` of type TX. T is always the base class: a library ancestor would need no new
+class when it covers every use, but the base class is sound in every case the whitelist admits.
+
+### A library member through a `with` body or a cast (R2, since 1.43)
+
+The same carrying applies to `(X as TClass).M` and `TClass(X).M` with M a library member; there a library method
+refuses `class-method`, and any other member that cannot be carried `member-unsupported`.
+
+After the rewrite a `with X as TClass do` body sees the interface, not the class, so a bare name the class
+inherited from a library ancestor would silently bind to something else. A public or published, non-indexed
+field or property of a library ancestor therefore goes on the interface as well: its getter reads it by name, a
+plain write adds a setter, and an accessor name the chain already declares takes the suffix `Surface`
+(`TPersistent.GetOwner` -> `GetOwnerSurface`). A name private to its library unit is invisible to the consumer
+and is ignored. The same goes for a public or published field or property of a project class of the chain that the edge
+itself does not list (the index binds a bare name to the innermost `with` only). A `with` head may span several lines. These still refuse `with-member`, on purpose:
+
+* **A library method** (`Free`, `Show`). `Free` through an interface leaves a temporary to release on a freed
+  object; rewrite that line by hand.
+* **A protected library member.** The consumer sees it only if it descends from its class; carrying it could
+  itself change what the name binds to.
+* **An indexed property**, a type that is not a plain name, or a library source the index no longer finds
+  (visibility unknown).
 
 ### An edge through several classes (R2, since 1.42)
 
@@ -223,9 +328,12 @@ leaf + interface name.
   descendant; split the edge by hand if that hits you.
 * **An existing leaf** is settled per interface: an identical declaration is reused, a different one takes the
   lowest suffix free in the leaf and on the edge, and the others are not affected.
-* **Still refused:** `multiple-classes` for `with` bodies of two different classes that overlap (a bare name
-  there has two candidates, which the check of one interface cannot judge; split the `with` first) and for an
-  edge that names no class at all; `with-member` for a member of a library ancestor used inside a `with` body.
+* **Overlapping `with` bodies** (nested, or one `with X as TA, Y as TB do`, since 1.43): each class checks every bare
+  name of its whole body, so a name either class declares is carried by that class or the edge is refused, and
+  the nesting order, unchanged by the rewrite, decides between two carriers as it did between the classes.
+  Measured on 1.43.0-alpha (un_cyclefix_r2_multiclass_dcc.ps1, 153 checks): the nested form, the comma form and a head spread over two lines each plan exit 0 with two interfaces, the followed copy builds and prints byte-identical output; a library method such as Free bare inside the overlapping bodies refuses with-member (not multiple-classes) and nothing is planned.
+* **Still refused:** `other-ref` on the edge's line for an `as` operand that is an interface, or an `is` / `as` operand that is an alias, which the planner
+  could not move out either (the refusal names the line); the `with-member` shapes above. Read the edge's line: the verdict of the whole cycle is often `coupling-remains`, because the other direction would have to move a class with bodies. `X is <interface>` is not one of these shapes: it does not compile (`E2015`, for a class or an interface on the left), so only `as` reaches the planner; an interface or alias that can move goes to the leaf and the plan is mechanical.
 * `--plan`, `tools\follow-cycle-plan.ps1` and `--fix --apply` apply the same bytes; guard
   `tests\autotest\run_cyclefix_r2_multiclass_dcc.ps1`.
 
@@ -251,7 +359,7 @@ These cases used to refuse and are now applied (lane CYC-C), or are predicted th
 * **Plan agrees with fix.** A routine edge whose signature names a type that Part A already moves is predicted as
   cut by routine-call inversion (not `signature-in-cycle`) when Part B is re-run,.
 
-Still manual: type declarations and type casts of the moved name, several classes in one move, unsupported
+Still manual: type declarations and type casts of the moved name, an edge that names several classes but tests none of them with `is` / `as` (`multiple-classes`; with an `is` / `as` operand several classes are cut, see above), unsupported
 members, unresolved types, non-ASCII text in a comment or an identifier (in a string literal it becomes a `#code`).
 ### What stays manual
 
@@ -276,8 +384,9 @@ Measured on 1.36.0-alpha; the playbook text alone was handed to Haiku.
 | Layer | What happens | Cases |
 |---|---|---|
 | DL fixes (compile-gated, `cycles --fix --apply`) | Part A leaf units; the build and the program output stay identical | the four circular-demo groups, LabInit, LabExc |
-| DL reports, you cut by hand | `Verdict: refused` with the kind and line, or `Nothing can be moved mechanically` + a MANUAL list | LabVar, LabCtor, LabRc, LabCls (`blocked-symbol`), LabDir, LabGuard (`directive`) |
-| DL reports only | `cycles --f2047` names both interface edges and symbols; `--fix --apply` rolls back (F2047 stays) | `illegal\` |
+| DL reports, you cut by hand | `Verdict: refused` with the kind and line, or `Nothing can be moved mechanically` + a MANUAL list | LabVar, LabRc, LabCls (`blocked-symbol`), LabDir, LabGuard (`directive`) |
+| DL fixes since 1.44 | constructor inversion: the owner calls a pointer, the base class carries what it uses; the cycle is gone, the build and the output stay identical | LabCtor, LabCtorStr |
+| DL fixes since 1.43 | `--fix --apply` puts both classes into one new unit behind a forward declaration; the F2047 is gone and the project builds | `illegal\` |
 | DL does not see it | `uses {$I file.inc}`: parse error at index time, no cycle line | LabInc |
 
 Haiku (playbook only, no shell): the build stayed green and the output identical, but of the six

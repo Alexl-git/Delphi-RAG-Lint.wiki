@@ -1,12 +1,12 @@
 # Run Lint All (Full Report)
 
-Runs the full rule catalog (298 rules, 248 on by default across 18 categories,
+Runs the full rule catalog (314 rules, 261 on by default across 18 categories,
 110 auto-fixable) against a project's indexed code and reports every surviving
 finding. Reach for it as the overall project health check.
 
 ## Running it from the CLI
 ```
-drag-lint lint-all [--db <file.sqlite>] [--project <.dproj>] [--disable id,...] [--output <report.txt>] [--json] [--quiet] [--lint-third-party] [--shared-db <db> ...]
+drag-lint lint-all [--db <file.sqlite>] [--library-db <lib>|none] [--project <.dproj>] [--disable id,...] [--output <report.txt>] [--json] [--quiet] [--lint-third-party] [--shared-db <db> ...]
 ```
 `--project <.dproj|.dpr>` reports only on the units that project compiles (its
 compile closure + their `.dfm` siblings) -- use it when one folder holds
@@ -29,7 +29,8 @@ The shared Output/CI flags also apply: `--format sarif`, `--fail-on <level>`,
 A `dl:ok` for a closure-dependent rule (project-scope, class-metric, taint,
 doc-drift, cross-file `duplicate-code`) on a unit whose `dl:shared` marker lists
 several projects may be live only under another project's compile closure. One
-index cannot tell, so a plain `lint-all` skips the verdict on such a marker.
+index cannot tell, so a plain `lint-all` skips the verdict on such a marker and
+says how many it left unjudged, in one note on stderr.
 `--shared-db <db>`, repeatable, names the other projects' indexes:
 ```
 drag-lint lint-all --db <A.sqlite> --shared-db <B.sqlite>
@@ -47,6 +48,8 @@ the same `--rule`, `--enable`, `--disable`, `--config`, `--platform`,
   judged and left.
 
 `--db A --db B` is NOT this: the second `--db` is the library slot.
+
+`--library-db <lib>` names that slot as well: it wins over a second `--db` and the manifest, a file that does not exist refuses (exit 2), and `none` means no library. The type-aware rules read the library for ancestry (`TLabel`, `TStringList`, `TThread`), so without it they stay silent on those types.
 
 ## Reaching it in the IDE
 drag-lint > Code Quality > Run Lint All (Full Report)...
