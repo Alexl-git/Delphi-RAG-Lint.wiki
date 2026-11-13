@@ -25,9 +25,14 @@ follow the `--plan` playbook (measured below), but that is optional.
 5. A refused group: `drag-lint cycles --db <db> --plan > cycle-plan.md` prints the by-hand playbook.
 ## Running it from the CLI
 ```
-drag-lint cycles --db <file.sqlite> [--edges] [--causes] [--plan [--project <X.dproj>]] [--f2047 [--unit <stem>]] [--format json|text]
+drag-lint cycles --db <file.sqlite> [--edges] [--causes] [--hub] [--plan [--hub-surface [--apply]] [--project <X.dproj>]] [--f2047 [--unit <stem>]] [--format json|text]
 ```
-`--edges` and `--causes` add detail to the cycle report; `--plan` produces the
+`--edges` and `--causes` add detail to the cycle report; `--hub` tells a star from a
+tangle: per group the hub units (a unit whose removal leaves the rest acyclic), the uses
+edges and reference weights on each side, whether cutting one side alone breaks the group,
+what the spokes take from the hub (globals with the member names read through them,
+routines), what the hub takes from the spokes, and the dead `uses` inside the group
+(read-only, no planner; JSON adds `hubs[]` and `zero_ref_edges` per group); `--plan --hub-surface` plans recipe R3 for such a star with one hub read through one global: a new leaf unit `<Hub>.Hub` holding an interface with one property per field and one method per method the spokes read through the global, the hub class implementing it with an AfterConstruction / BeforeDestruction hand-over, and a receiver-only rewrite in each spoke (`frmMain.edtX` becomes `MainHub.edtX`); `Inc` / `Dec` of an integer field becomes an assignment; `Assigned(<global>)` becomes `Assigned(MainHub)` and any other bare use of the global (passed as a value, compared with nil, cast) becomes `MainHubAsForm`, a nil-safe function in `<Hub>.Hub` over the interface's `AsForm` property, typed with the hub class's one library class ancestor (`TForm`, `TdxRibbonForm`, `TComponent`; phase P4, 1.49); `with <global> do` (with-member), a write to the global or a designer field, `FreeAndNil` / `CreateForm` / `@` of the global or another var-parameter use, or an ancestor's member the platform library does not declare, refuses only that spoke; a free routine of the hub that a spoke still calls goes through an R1 pointer in `<Hub>.Hub` (`<Name>Ptr`, assigned in the hub's initialization; a call from the spoke's initialization keeps that spoke's edge); the dry run is the normal playbook with R3 and the `--hub` block in place of Part A for a hub-shaped group (a group R3 refuses gets one note line and the planner's plan), and `--causes --format json --hub-surface` gives R3's `fix` object (`part: r3`) for such a group without running the planner; OFF by default, `--apply` writes one group (`.BCK<n>` backups) and runs no compile gate yet (build after it); `--plan` produces the
 refactoring playbook; `--f2047` narrows the report to the interface-only cycles
 the compiler rejects with F2047 (`--unit <stem>` limits it to one unit's cycle);
 `--format` selects `json` or `text` output. `--fix` makes the edits
@@ -97,8 +102,9 @@ prints the verdict. No source file of the project is written -- but the dry run 
 project by default** (the baseline gate), and that build writes what any build writes (dcu,
 exe). `--no-compile` skips it. Exit 0 mechanical, 1 refused, 2 error (bad flags, no such group).
 
-**Builds.** Every build is `msbuild /p:Config=Debug` of the project for `--platform` (default
-`win64`; the IDE passes its active platform). The Release configuration is never built.
+**Builds.** Every build is `msbuild /p:Config=Debug` of the project for `--platform` (default:
+the project's active platform from its `.dproj`, else `win32` -- a Delphi 7 `.dpr` or a
+Delphi 2007..XE `.dproj` names none; the IDE passes its active platform). The Release configuration is never built.
 
 **Scratch.** The default shadow tree and the gate's `C:\TEMP\draglint_cyclefix_<pid>_build\`
 (build logs, `reindex.log`, `all-iteration-<n>.json`) are **deleted at exit** -- the text dry run
@@ -184,16 +190,26 @@ The engine never guesses; every kind it can give:
   indented `type` / `var` / `const` header and the same-line form `var GX: T = v;` are recognised),
   `directive` (a conditional compiler directive inside an edited region; `{$REGION}`,
   `{$ENDREGION}`, `{$WARN}`, `{$HINTS}` and `{$MESSAGE}` inside a uses clause are kept byte for
-  byte), `unresolved-edge` (the index could not resolve what one unit of the group uses from
+  byte; since 1.47 a single-branch `{$IFDEF X} ... {$ENDIF}` region whose entries are all removed goes whole, guard included -- an `{$ELSE}` branch, a nested or second directive, or an entry of the region that stays still refuses), `unresolved-edge` (the index could not resolve what one unit of the group uses from
   another; an INTERFACE uses entry the interface uses for nothing is moved to the
   implementation uses, or removed when nothing uses it, and the refusal stays only when a
   lexical hit names an identifier and line), `edge-still-used` (after
   an R1 / R2 cut the consumer still uses the declaring unit for another name, so the uses
-  entry -- and the edge -- would stay), `coupling-remains` (since 1.43: the moved declarations of two units need each other and cannot share one new unit, see below, or the plan's own prediction still shows the interface coupling; before 1.43 such a plan printed `mechanical`), `manual-edit` (the default for any edit the planner
-  cannot make mechanically).
+  entry -- and the edge -- would stay), `coupling-remains` (since 1.43: the moved declarations of two units need each other and cannot share one new unit, see below, or the plan's own prediction still shows the interface coupling; before 1.43 such a plan printed `mechanical`; since 1.47 also a line that moves and names another unit of the cycle qualified, as `DUnit.Foo(2)` in a method body that moves with its class, which the compile gate used to catch), `manual-edit` (the default for any edit the planner
+  cannot make mechanically), `declaration-in-include` (since 1.50: a symbol the cut would move is declared in an
+  include file of the declaring unit, `{$I}` at any depth) and `reference-in-include` (since 1.50: a line an R1 / R2 /
+  hand-over cut would redirect sits in an include file of the consuming unit) -- drag-lint never edits an include,
+  which other units may share; the reason names the symbol, the include and its line, the `{$I}` site in the unit,
+  and the remedy: move the declaration (or the code) into the unit itself and run `cycles --plan` again (the lint
+  rule `cycle-edge-in-include` reports such an edge). Before 1.50 such a use was invisible to the planner: it printed
+  "could not resolve the symbol" and could plan to REMOVE a uses entry the include still needs. An include-borne use
+  now counts as a use of the unit that includes it, so its uses entry is always kept; `Why it cycles` names it as
+  `` `IncDeclB.pas:12`; declared in `IncDeclA` through `IncDeclTypes.inc:2` (`{$I}` at `IncDeclA.pas:8`) ``.
+  Pinned by `run_cyclefix_include_aware.ps1` (positive control: the same fixtures with the include inlined plan
+  mechanically and pass the compile gate).
 * **R1 (routine-call inversion):** `not-a-routine`, `signature-in-cycle`,
   `overloaded-routine`, `signature-unknown`, `qualified-ref` (a name qualified by the declaring unit that the plan can neither redirect nor move: another routine of that unit, or the inverted routine in a shape it cannot rewrite, such as `@Unit.Foo`; `Unit.Foo(2)` of the inverted routine itself becomes `FooPtr(2)`, a comment or a string is not a use, and a global moves and is rewritten, see below), `name-shadowed` (since 1.44: a line to rewrite also holds `Foo` bound to something else, a nested routine, a method or a parameter, as in `Foo(1); Unit.Foo(2);`, or `Unit` there is a local of the consumer; the rewrite works on the text of the line, so it would call the pointer instead; on separate lines the plan is sound and goes ahead), `routine-not-called` (`@F`, a parameterless function as an argument, an argument on a line of its own; a routine passed as a whole argument is redirected, see below),
-  `init-order` (the consumer's initialization section runs the call), `finalization-order` (since 1.43: the consumer's finalization section runs the call, and the declaring unit, finalized first after the cut, has statements in its finalization section or a variable of a type the compiler may finalize), `unsupported-directive`, `duplicate-identifier` (the leaf already declares the
+  `init-order` (the consumer's initialization section runs the call and, since 1.50, the program's uses order does not prove that the declaring unit initializes first -- see "Init order proved from the program" below; the reason says which condition failed), `finalization-order` (since 1.43: the consumer's finalization section runs the call, and the declaring unit, finalized first after the cut, has statements in its finalization section or a variable of a type the compiler may finalize), `unsupported-directive`, `duplicate-identifier` (the leaf already declares the
   pointer type or variable differently and every suffix up to 99 is taken; an identical declaration is
   reused, a different one gets the lowest free suffix; since 1.44 also when the consumer, the declaring unit or a class member already declares `FooPtr`, which would win over the pointer). `unit-leaves-program` is NOT a refusal
   any more (since 1.34.1): when the declaring unit is used only by the consumer and the
@@ -211,7 +227,7 @@ The engine never guesses; every kind it can give:
   `V := X as TX`, `V := nil`, `Assigned(V)`, a compare with nil or `V.M` with M a member the
   interface carries; a field, a parameter, a global, an inline `var`, `A, B: TX` and any other
   use of the local, `V.Free` or `FreeAndNil(V)` included, still refuse), `other-ref`, `multiple-classes` (since 1.42 an edge through several
-  classes is cut with one interface per class, see below), `member-unsupported` (an inherited
+  classes is cut with one interface per class, see below; since 1.49 a class the edge only hard-casts, `TX(X).M`, counts as one too), `member-unsupported` (an inherited
   member that no ancestor declared in the class's own unit declares, or one that is `strict private`
   there -- since 1.42 a member of a same-unit ancestor is carried like an own one, its getter reading
   it by name, and an ancestor that already declares `Get<M>` / `Set<M>` refuses `duplicate-identifier`;
@@ -221,7 +237,7 @@ The engine never guesses; every kind it can give:
   leaf declares `I<Class>Surface` differently with every suffix taken; an identical interface is
   reused, a different one gets the lowest free suffix), `no-iinterface`, `ref-counted`, `receiver-unknown`, `cast-unseen`
   (no IInterface ancestor outside the cycle; the walk continues past one declared inside it),
-  `exception-semantics`, `ancestry-unknown`, `with-member`, `unresolved-qualified-type`,
+  `exception-semantics` (since 1.47 only when the name of the helper below is taken: a consumer that handles EInvalidCast and casts with an unguarded `as` gets `function As<Surface>(const pX: TObject): I<Surface>` before the routine that casts -- nil for nil, else the interface, else `raise EInvalidCast.CreateRes(@SInvalidCast)`, the class and message the failed class cast raised; every `X as TX` of that consumer goes through it; since 1.49 an `as` whose receiver's static type is unknown -- `GetOwner as TX` -- goes through the same helper instead of refusing `receiver-unknown`, handler or not; a hard cast `TX(X).M` under an EInvalidCast handler becomes `(X as I).M` and the plan states that behaviour change), `ancestry-unknown`, `with-member`, `unresolved-qualified-type`,
   `type-unresolved`, `leaf-uses-cycle`.
 
 ### Four shapes that are cut since 1.43
@@ -249,6 +265,47 @@ The engine never guesses; every kind it can give:
   type or a method reference with the same parameters takes it, under the same order checks as a call.
   It holds for a procedure, and for a function with a required parameter. A parameterless function as an
   argument is its RESULT, so that stays refused.
+
+### Init order proved from the program (since 1.50)
+
+A routine-call inversion (R1) moves the call behind a pointer that the declaring unit assigns as the
+first statement of its initialization. When the consumer's own initialization makes the call, the
+pointer is still nil there unless the declaring unit initializes FIRST. Since 1.50 the planner proves
+that from the program instead of refusing outright. Delphi initializes units in a depth-first
+post-order from the .dpr uses list (interface uses, then implementation uses, a unit already being
+visited is skipped -- the order `init-order-hazard` uses; pinned by `run_cyclefix_initorder_proof_dcc.ps1`
+on six compiled programs). The call is planned when ALL hold, for every program of the index that
+reaches both units:
+
+| Condition | Refusal text when it fails (kind stays `init-order`) |
+|---|---|
+| After the cut the consumer still reaches the declaring unit through other units | "after the cut `B` still uses `A` and `A` no longer reaches `B`, so `A` initializes first whatever the .dpr order: the variable is nil there" -- always the case in a TWO-unit cycle, never provable |
+| The declaring unit comes first, with the uses as they stand and with the cut made | "in `X.dpr` `A` (position m) initializes before `B` (position n): list `A` before `<entry>` in the .dpr, or cut another edge" |
+| No uses entry of the .dpr, either unit or a unit on the path sits in a conditional region or comes from an include | "the order depends on a conditional uses entry (`file:line`)" |
+| The index holds a program (a package has no initialization order) | "no program in this index: a package has no initialization order to prove" |
+| The edge is weighed on the graph predicted after Part A | the old reason + "; re-checked against the program order once Part A is applied" (Part A moves uses entries, which changes the order; re-run `--plan` after it) |
+
+A proved plan prints, in the step that edits the declaring unit, `init order: `B` initializes before `A`
+in `X.dpr` (position n before m; `A` reaches `B` through `C`). This holds for this uses order; the lint
+rule `init-order-hazard` reports it if a later uses change reverses it.`, and `--causes --format json`
+carries the same text as `fix.edges[].init_order`. The proof holds for one uses order: a later edit of the
+.dpr or of a uses clause can reverse it, and `init-order-hazard` (which since 1.50 also follows a variable
+declared in a used unit, the pointer's leaf, and assigned in the declaring unit's initialization) reports
+the nil read then.
+
+### Never automatic, and why (since 1.50)
+
+Some base-class refusals are final: no later engine will cut them, because the cut would retype code
+outside the cycle. The reason is now part of the refusal:
+
+| Site | Reason printed |
+|---|---|
+| a `var` / `out` parameter of the class | the compiler requires the actual and the formal `var` parameter to be of the identical type (E2033), so every caller's variable would have to be retyped |
+| a function result of the class | every caller's expression would change type; that is retyping the callers, not a cut |
+| the class as a generic type argument (`TList<TX>`) | `TList<TX>` and `TList<TXBase>` are different types (E2010) |
+| a class descending from `TInterfacedObject` (appended to any other reason) | an interface reference would count the object and free it when the reference goes out of scope while plain object references still hold it |
+
+Merge the two units, or change the signature by hand, when such a cycle must go.
 
 ### Constructor inversion (since 1.44)
 
@@ -289,6 +346,19 @@ a property of the class type, the slot passed as an argument, a property written
 (`blocked-symbol` as before), a class reference as a value (`Application.CreateForm(TX, V)`), an `override` the base
 class would have to carry, `var` / `out` of type TX. T is always the base class: a library ancestor would need no new
 class when it covers every use, but the base class is sound in every case the whitelist admits.
+
+### The wider whitelist: `--ctor-wide` (off by default)
+
+`cycles --plan --ctor-wide` and `cycles --fix --ctor-wide` also plan these, each a shape that keeps the program's behaviour:
+
+* a store to a field pulled into the base class (`S.F := x`: the same memory; a public field stays public in the base);
+* `L.Add(TX.Create(..))`, `L[i].M` with M inherited (not declared by TX) and `L.OwnsObjects` on a list field that switches;
+* an `override` stays in the class and is not pulled: the base inherits the same virtual, a call through it reaches the class's body;
+* a dotted unit name in `uses` or a multi-line comment that spells a slot's name is no use of the slot.
+
+With the flag a field in the published section, or an unlabelled one, is refused when the consumer would pull it: a `.dfm` streams into it. A library property written through the slot, a temporary, `L.Extract` and `L.First` stay refused.
+
+A lifted site is not a cut cycle. On a hub-shaped group (N units read the hub form's global, the hub creates them all) the interface `uses` edges go and the implementation cycle stays, so count sites planned, sites applied and compiled, and cycles cut separately. A data module gets a new ancestor without a `.dfm`: it loads at run time (the guard runs it); opening it in the form designer is not proved. Design and measurements: `docs\superpowers\specs\2026-11-06-ctorinv-loader.md`.
 
 ### A library member through a `with` body or a cast (R2, since 1.43)
 
@@ -359,7 +429,7 @@ These cases used to refuse and are now applied (lane CYC-C), or are predicted th
 * **Plan agrees with fix.** A routine edge whose signature names a type that Part A already moves is predicted as
   cut by routine-call inversion (not `signature-in-cycle`) when Part B is re-run,.
 
-Still manual: type declarations and type casts of the moved name, an edge that names several classes but tests none of them with `is` / `as` (`multiple-classes`; with an `is` / `as` operand several classes are cut, see above), unsupported
+Still manual: type declarations and type casts of the moved name, an edge that names several classes but neither tests nor casts any of them (`multiple-classes`; with an `is` / `as` operand or a hard cast `TX(X).M` several classes are cut, see above), unsupported
 members, unresolved types, non-ASCII text in a comment or an identifier (in a string literal it becomes a `#code`).
 ### What stays manual
 

@@ -1,4 +1,4 @@
-# Index DB Schema (schema 23)
+# Index DB Schema (schema 24)
 
 Reference for the SQLite file drag-lint builds: `<project folder>\_D-RAG\<base>.sqlite`
 (project DB) and `library-Win32|Win64.sqlite` (platform library). Everything here was
@@ -13,7 +13,7 @@ Never open a real DB with a writer to "look": copy it first, or use the read-onl
 
 ## 1. Overview
 
-* **Schema version** `schema_meta.schema_version` = `23`. It is stamped LAST by `Migrate`
+* **Schema version** `schema_meta.schema_version` = `24` (wave 150: 23 -> 24 with a read-compat range, `SCHEMA_READ_MIN` = 23 -- a v24 engine reads a v23 index, its additive tables probed; the 1.35 / wave-150 tables `file_includes`, `dfm_objects`, `pp_regions`, `project_settings`, `pp_directives`, `dfm_nav_nodes`, `dfm_nav_props` are additive and probed). It is stamped LAST by `Migrate`
   (the commit point of a migration), so an interrupted upgrade keeps the old number and
   the next writable open heals it.
 * **Two kinds of change.** A change that alters what the indexer WRITES bumps
@@ -23,7 +23,18 @@ Never open a real DB with a writer to "look": copy it first, or use the read-onl
   `files.indexed_at_fingerprint`) is created by `Migrate` on every WRITABLE open with no
   version bump and is probed for by every reader. A read-only open never migrates, so an
   older DB simply lacks those tables/columns until the next `index`.
-* **Table count.** 24 ordinary tables + 2 FTS5 virtual tables (`string_fts`,
+* **Read-compat range (150 SC).** An engine READS an index whose stored schema is in
+  [`SCHEMA_READ_MIN`, `SCHEMA_VERSION`] with full function (23 readable by 24; re-index to
+  write): the read-only open prepares its statements, every library opener attaches it, every
+  read verb answers. Below `SCHEMA_READ_MIN` every opener refuses with one reason --
+  `index schema vN is older than this engine reads (vMIN..vCUR); re-index it` -- never an
+  access violation. Writers (`index`, `uses-recover --apply`, proptree write-back) still
+  upgrade through `Migrate`. `schema --db <db>` prints the range (text line, JSON keys
+  `engine_schema_version`, `engine_schema_read_min`, `schema_readable`). Invariant: every
+  table or column added after `SCHEMA_READ_MIN` is additive and probed; a change that cannot
+  be raises `SCHEMA_READ_MIN`. Spec `docs\superpowers\specs\2026-11-09-schema-read-compat.md`,
+  guard `tests\autotest\run_schema_read_compat.ps1`.
+* **Table count.** 27 ordinary tables + 2 FTS5 virtual tables (`string_fts`,
   `string_fts_tri`, each with its own shadow tables `*_data`, `*_idx`, `*_docsize`,
   `*_config`, ignored below). Tables by group:
   * identity: `schema_meta`, `files`
@@ -31,7 +42,7 @@ Never open a real DB with a writer to "look": copy it first, or use the read-onl
     `type_ancestors`, `type_helpers`
   * usage and calls: `refs`, `call_edges`, `member_accesses`, `dispatch_edges`,
     `classref_args`, `data_flows`
-  * structure: `unit_uses`, `di_bindings`
+  * structure: `unit_uses`, `di_bindings`, `file_includes`, `dfm_objects`, `pp_regions` (1.35), `pp_directives` (150), `dfm_nav_nodes` / `dfm_nav_props` (150 Y2: the .dfm navigation tree of forms-csv / menu-tree -- blocks and collection items, parent by ordinal, and the Caption / Action / Item / ItemName / ToolbarName / BeginGroup / IsMainMenu / OldName / On* properties as `DRagLint.Parser.DfmNav.ScanDfmNav` reads them), `dfm_properties` / `comment_facts` (151, additive)
   * text: `string_literals` (+ FTS5)
   * external feeds: `compiler_findings`, `fb_relations`, `fb_columns`, `fb_field_info`,
     `fb_datasets`, `fb_enum_values`, `orm_links`
@@ -46,6 +57,16 @@ erDiagram
   files ||--o{ string_literals : "file_id (cascade)"
   files ||--o{ di_bindings : "file_id (cascade)"
   files ||--o{ data_flows : "file_id (cascade)"
+  files ||--o{ file_includes : "file_id (cascade)"
+  files ||--o{ dfm_objects : "file_id (cascade)"
+  files ||--o{ pp_regions : "file_id (cascade)"
+  files ||--o{ pp_directives : "file_id (cascade)"
+  files ||--o{ dfm_nav_nodes : "file_id (cascade)"
+  files ||--o{ dfm_nav_props : "file_id (cascade)"
+  files ||--o{ dfm_properties : "file_id (cascade)"
+  files ||--o{ comment_facts : "file_id (cascade)"
+  symbols ||--o{ dfm_objects : "symbol_id (set null)"
+  symbols ||--o{ comment_facts : "anchor_symbol_id (set null)"
   files ||--o{ compiler_findings : "file_id (set null)"
   symbols ||--o{ symbols : "parent_id (cascade)"
   symbols ||--o{ refs : "symbol_id (set null)"
@@ -74,7 +95,7 @@ erDiagram
 
 | Pass | Verb / stage | Writes |
 |---|---|---|
-| **index** (per file, one transaction) | `index`, `index --project` | `files` (incl. `indexed_at_fingerprint`, stamped in the same tx), `symbols`, `refs` (raw: `symbol_id` NULL for most), `unit_uses`, `string_literals` (+FTS via triggers), `di_bindings`, `data_flows`, `symbol_trigrams` |
+| **index** (per file, one transaction) | `index`, `index --project` | `files` (incl. `indexed_at_fingerprint`, stamped in the same tx), `symbols`, `refs` (raw: `symbol_id` NULL for most), `unit_uses`, `string_literals` (+FTS via triggers), `di_bindings`, `data_flows`, `file_includes`, `dfm_objects`, `pp_regions` (1.35), `project_settings` (150, for a `.dpr` / `.dpk`), `pp_directives` (150), `dfm_nav_nodes` / `dfm_nav_props` (150, for a `.dfm`), `dfm_properties` (151, for a `.dfm`), `comment_facts` (151), `symbol_trigrams` |
 | **resolve** (whole DB, after files) | end of `index` | `refs.symbol_id`, `refs.receiver_text`, `refs.receiver_type_text`, `refs.external_target`, `call_edges`, `member_accesses`, `type_ancestors` (rebuilt each run), `type_helpers`, `dispatch_edges` (wiped and rebuilt), `classref_args`, `unit_uses.target_file_id` |
 | **doc / facts** | index-time doc extraction and ADP analysis | `symbol_docs`, `symbol_facts` (`effect_*` columns come from the purity stage) |
 | **external feeds** | `import-log`, `fb-snapshot`, ORM link pass | `compiler_findings`, `fb_*`, `orm_links` |
@@ -116,7 +137,7 @@ Indexes: `idx_symbols_name`, `_qname`, `_file`, `_parent`, plus `COLLATE NOCASE`
 |---|---|---|
 | id | INTEGER PK | symbol id |
 | file_id | INTEGER FK files (cascade) | declaring file |
-| parent_id | INTEGER FK symbols (cascade) | enclosing symbol; every symbol roots at its unit, so top level = parent is the unit symbol |
+| parent_id | INTEGER FK symbols (cascade) | enclosing symbol; every symbol roots at its unit, so top level = parent is the unit symbol. In a `.dpr` / `.dpk` (150) the root is a `program` / `package` symbol named by its header, or by the file name for a headerless `.dpr`; program-level const / var / routines are parented to it and qualified by it (`App.COne`). Before 150 they had parent NULL and no program symbol existed |
 | kind | TEXT | see section 4 |
 | name | TEXT | bare name (generic parameters are NOT in it since v23) |
 | qualified_name | TEXT | `Unit.TType.Member` |
@@ -141,7 +162,7 @@ filled by the resolve pass. Indexes: `idx_refs_file`, `idx_refs_symbol`,
 | column | type | meaning |
 |---|---|---|
 | id | INTEGER PK | |
-| symbol_id | INTEGER FK symbols (set null) | resolved target declaration; NULL = unresolved or external |
+| symbol_id | INTEGER FK symbols (set null) | resolved target declaration, written for a CERTAIN binding only; NULL = unresolved, external (see external_target) or ambiguous (a call_edges row with confidence `ambiguous` holds the picked candidate, no single declaration is claimed). Count unresolved calls as refs with no call_edges row and no external_target, never as `symbol_id IS NULL` |
 | file_id | INTEGER FK files (cascade) | file containing the use |
 | kind | TEXT | see section 4 |
 | name_text | TEXT | identifier as written (generics keep their arguments) |
@@ -150,6 +171,7 @@ filled by the resolve pass. Indexes: `idx_refs_file`, `idx_refs_symbol`,
 | receiver_text | TEXT | receiver expression left of the dot, verbatim; '' for bare/`inherited`; written by resolve |
 | external_target | TEXT | qualified name of a call target in ANOTHER DB (library); NULL = resolved locally or not at all. A ref never has both a local `call_edges` row and this |
 | receiver_type_text | TEXT | receiver's declared type text as the resolver reached it; NULL = never resolved by a 1.16+ engine, '' = bare/untypable (added by `Migrate`, no version bump; absent on older DBs) |
+| external_kind | TEXT | what `external_target` names when it is NOT a routine: `indirect` = an event property / procedural field the call fires (the handler is chosen at run time), `intrinsic` = a compiler intrinsic bound to the synthetic `System.@intrinsic.DynArray.Create`; NULL = a routine or no external target (added by `Migrate`, no version bump; absent on older DBs) |
 
 ### call_edges
 One row per call ref resolved to a local routine. `ref_id` is the PK, so a ref has at most
@@ -158,12 +180,17 @@ one edge. Indexes: `idx_call_edges_target`, `_ref`, `_receiver`.
 (cascade)`, `confidence TEXT` (`certain` | `ambiguous`: several overloads/receivers
 matched), `receiver_type_symbol_id INTEGER FK symbols (set null)` (static receiver type).
 Only `refs.kind = 'call'` is ever resolved here.
+Interface dispatch (RB-5, owner ruling 2026-09-16): a call through an interface-typed receiver
+has ONE edge, to the interface method, never one per implementor. The dispatch kind is not a
+column; derive it: the target's parent symbol has `kind = 'interface'`. The implementors are a
+query on `dispatch_edges` (`base_symbol_id` = the interface method, `kind = 'implements'`).
+Guard: `tests\callresolve\run_interface_dispatch_attribution.ps1`.
 
 ### member_accesses
 Property/field accesses. `ref_id INTEGER PK FK refs (cascade)`, `member_symbol_id INTEGER
 NOT NULL FK symbols (cascade)`, `mode TEXT` (`read` | `write`), `accessor_symbol_id INTEGER FK
 symbols (set null)` (getter/setter method, which ALSO earns a `call_edges` row),
-`accessor_kind TEXT` (`field` when the accessor is the backing field; NULL otherwise),
+`accessor_kind TEXT` (`field` when the accessor is the backing field; `var-arg` / `out-arg` on an accessor-less read row whose member is passed as a var / out argument -- a write in effect, mode stays `read` so every mode reader is unchanged (150 RS2); NULL otherwise),
 `receiver_type_symbol_id INTEGER FK symbols (set null)`. Indexes on `member_symbol_id`,
 `accessor_symbol_id`.
 
@@ -225,6 +252,136 @@ trailing segment: `System.SysUtils` -> `sysutils`), `section TEXT` (`interface` 
 `start_line/start_col/end_line/end_col`, `origin_path TEXT` and `include_line INTEGER`
 (entry came from an `{$I}` include: the `.inc` path and the host directive line; NULL for the
 unit's own text).
+
+### file_includes (1.35)
+One row per include directive the preprocessor RESOLVED and followed while indexing the file
+(inactive and unresolvable includes have none); written inside the file transaction and
+replaced on every re-parse. Column image of `TFileIncludeRow`. Indexes
+`idx_file_includes_file (file_id, ordinal)`, `idx_file_includes_path (inc_path NOCASE)`.
+
+| column | type | meaning |
+|---|---|---|
+| file_id | INTEGER FK files (cascade) | the indexed file (the host) |
+| ordinal | INTEGER | 0-based source order; a nested include follows its parent |
+| inc_path | TEXT | absolute resolved include path |
+| host_line, host_col | INTEGER | 1-based position of the directive in the file that WRITES it (the host at depth 0, the including `.inc` deeper) |
+| depth | INTEGER | 0 = written in the host; 1+ = inside an include |
+| section | TEXT | host section of a depth-0 directive (`interface` / `implementation` / `program` / `package`); '' when nested |
+| in_uses | INTEGER | 1 = a depth-0 directive standing in a uses list (`uses` + include as the entry list): its entries reach `unit_uses` with `origin_path` set |
+
+### dfm_objects (1.35)
+One row per `object` / `inherited` / `inline` block of a text `.dfm`; written inside the
+file transaction. `name` / `class_name` are the strings the block's `form` / `component`
+symbol carries, so `name` joins `symbols.name` exactly. Indexes `(file_id, ordinal)`,
+`symbol_id`, `name NOCASE`.
+
+| column | type | meaning |
+|---|---|---|
+| file_id | INTEGER FK files (cascade) | the `.dfm` |
+| ordinal | INTEGER | 0-based source order |
+| symbol_id | INTEGER FK symbols (set null) | the block's symbol |
+| name, class_name | TEXT | `object Name: TClass` (class '' when absent) |
+| parent_name | TEXT | enclosing block's name; '' for the root |
+| obj_kind | TEXT | `object` / `inherited` / `inline` |
+| depth | INTEGER | 0 for the root |
+| start_line, start_col, end_line, end_col | INTEGER | block span, 1-based (columns in UTF-8 bytes) |
+
+### pp_regions (1.35)
+One row per BRANCH of a conditional-compilation block (`IFDEF` / `IFNDEF` / `IF` / `IFOPT`
+... `ENDIF` / `IFEND`) of the file itself, never inside an include, with its state under the
+index's define profile. Written inside the file transaction. Column image of `TPpRegionRow`.
+Index `(file_id, region, branch)`.
+
+| column | type | meaning |
+|---|---|---|
+| file_id | INTEGER FK files (cascade) | |
+| region | INTEGER | 0-based block number, source order of the opening directives |
+| branch | INTEGER | 0 = the opening directive; 1.. = each `ELSEIF` / `ELSE` |
+| parent | INTEGER | `region` of the enclosing block; -1 at top level |
+| nesting | INTEGER | 0 at top level |
+| directive | TEXT | `ifdef` / `ifndef` / `if` / `ifopt` / `elseif` / `else` |
+| condition | TEXT | the directive's trimmed argument; '' for `else` |
+| start_line, end_line | INTEGER | lines of the directive opening the branch and of the one closing it (next branch or `ENDIF`); the file's last line when never closed |
+| active | INTEGER | 1 = the branch's text was kept for the parse |
+
+### project_settings (150)
+Per-project settings read from the `.dproj` beside a `.dpr` / `.dpk`, written by the indexer inside that file's
+transaction and replaced on its every parse (an unchanged `.dpr` that is skipped as up to date keeps its rows;
+`--force` re-reads a changed `.dproj`). Additive: absent on a DB built before 150, so readers probe for the table.
+Index `(file_id, setting, ordinal)`.
+
+| column | type | meaning |
+|---|---|---|
+| file_id | INTEGER FK files (cascade) | the `.dpr` / `.dpk` |
+| setting | TEXT | `DCC_Namespace` (the only setting so far) |
+| ordinal | INTEGER | 0-based position in project order |
+| value | TEXT | `DCC_Namespace`: one unit scope (`Winapi`, `Vcl`...) -- every `<DCC_Namespace>` of the `.dproj` (any PropertyGroup condition) in document order, split at `;`, case-insensitively de-duplicated, the `$(DCC_Namespace)` macro dropped; no Delphi defaults added. No rows when no `.dproj` sits beside the file |
+
+### pp_directives (1.35, wave 150)
+One row per conditional-compilation DIRECTIVE of the file's own text, every branch included:
+`DEFINE`, `UNDEF`, `IFDEF`, `IFNDEF`, `IF`, `ELSEIF`, `I` / `INCLUDE` (exactly the directives
+the `ifdef-undefined-symbol` and `platform-divergent-define` scan acts on). Written inside the
+file transaction for `.pas` / `.dpr` / `.dpk` / `.inc`; a file with none of them has no rows.
+Additive: a DB without the table (schema 23, or built by a 1.49.0-alpha engine before wave 150)
+is read as "not recorded". Column image of `TPpDirectiveRow`. Indexes `(file_id, ordinal)`,
+`(symbol COLLATE NOCASE)`.
+
+| column | type | meaning |
+|---|---|---|
+| file_id | INTEGER FK files (cascade) | |
+| ordinal | INTEGER | source order, from 0 |
+| directive | TEXT | the directive word, lowercase: `define` / `undef` / `ifdef` / `ifndef` / `if` / `elseif` / `i` / `include` |
+| args | TEXT | the argument text as the directive lexer returns it |
+| symbol | TEXT | leading identifier of `args` for define / undef / ifdef / ifndef; '' otherwise |
+| line, col | INTEGER | 1-based position of the opening brace; `col` counted in UTF-8 bytes |
+| src_offset | INTEGER | 0-based character offset of the opening brace in the decoded text |
+| region, branch | INTEGER | the innermost `pp_regions` branch holding the line; -1 / -1 at top level or without the preprocessor |
+
+Consumers: the two directive lint rules read a file's rows instead of re-lexing it when the
+file's stamp (mtime + size) is current; otherwise, and for every `{$I}` file, they scan the
+text. Identical findings either way (`tests\autotest\run_pp_directives.ps1`).
+`DRAGLINT_PP_TABLE=0` forces the scan; `DRAGLINT_PP_TRACE=1` prints the path taken per file
+to stderr.
+
+### dfm_properties (151, additive)
+One row per property assignment of a text `.dfm`, written inside the file transaction and
+replaced on its every parse. Producer `DRagLint.Parser.DFMProps.ExtractDfmPropertyRows`
+(column image of `TDfmPropertyRow`). A superset of `dfm_nav_props`, which stays. Additive and
+probed on its own (`HasDfmProperties`): a schema 23 / 24 DB without the table is read through
+the `.dfm` text; a file with no rows is "not recorded" for that file. Indexes
+`(file_id, ordinal)`, `(file_id, object_ordinal)`, `(name COLLATE NOCASE)`. Spec
+`docs\superpowers\specs\2026-11-11-dfm-props-and-comment-facts.md`.
+
+| column | type | meaning |
+|---|---|---|
+| file_id | INTEGER FK files (cascade) | the `.dfm` |
+| ordinal | INTEGER | 0-based source order |
+| object_ordinal | INTEGER | `dfm_objects.ordinal` of the owning block in the same file; -1 when no block encloses it |
+| parent | INTEGER | `ordinal` of the enclosing property row (collection item / nested list); -1 at object level |
+| depth | INTEGER | 0 = direct property of the object; +1 per enclosing item / nested value |
+| name | TEXT | the property name as written, dotted kept (`Font.Name`) |
+| value_text | TEXT | a string value decoded (doubled quotes, `#nnn`, `+` continuations joined); any other value its source text; '' for list / collection / item / binary |
+| value_kind | TEXT | `string` / `integer` / `float` / `ident` / `set` / `list` / `collection` / `item` / `binary` / `other` |
+| start_line, start_col, end_line, end_col | INTEGER | assignment span, 1-based (columns in UTF-8 bytes) |
+
+### comment_facts (151, additive)
+One row per comment of a source file, written inside the file transaction and replaced on its
+every parse. Producer `DRagLint.Index.CommentFacts.ExtractCommentFacts` (column image of
+`TCommentFactRow`). A directive (`{$..}` / `(*$..*)`) is not a comment and has no row; a `//`
+inside a string literal is not one either. Additive and probed on its own (`HasCommentFacts`):
+a schema 23 / 24 DB without the table is read by scanning the text. Indexes
+`(file_id, ordinal)`, `anchor_symbol_id`.
+
+| column | type | meaning |
+|---|---|---|
+| file_id | INTEGER FK files (cascade) | |
+| ordinal | INTEGER | 0-based source order |
+| start_offset, end_offset | INTEGER | 0-based character offsets into the decoded text; end exclusive |
+| line, col, end_line | INTEGER | 1-based; `col` in UTF-8 bytes from the line start |
+| kind | TEXT | the opener: `//` / `///` / `{` / `(*` |
+| text | TEXT | the comment as written, delimiters included |
+| anchor_kind | TEXT | `end-of-line` / `statement` / `block` / `next-declaration`; '' = not decided |
+| anchor_symbol_id | INTEGER FK symbols (set null) | the declaration a `next-declaration` / `end-of-line` comment documents; NULL = none |
 
 ### symbol_trigrams
 `trigram TEXT`, `symbol_id INTEGER FK symbols (cascade)`; PK `(trigram, symbol_id)`,
@@ -296,7 +453,12 @@ emitted so receivers can be typed), then `field` and `method`.
 `attribute call di-resolve di-unresolved event-binding handle handle-all member-access property-spec raise
 raise-expr read record-field reraise sql_table_ref type_use write`. Notes: a dotted call emits BOTH a
 `call` and a co-located `member-access` ref at the same span; only `call` is resolved to
-`call_edges`. `raise`/`raise-expr`/`reraise`/`handle`/`handle-all` are exception facts
+`call_edges`. This is BY DESIGN (150 EX3 item 5, measured): the `call` row is the call stream (binding, call edges,
+callers) and the `member-access` row the member stream (`member_accesses`, `usages --rw`); the twin's `symbol_id`
+stays NULL while the `call` carries the binding. On drag-lint's own index 34,516 of 102,802 call spans (33.6%) have
+the twin. Readers that count calls read the `call` row only, so nothing double-counts: `usages` (`calls:`),
+`query find-callers` and `context` give 3 for `ISymbolStore.PutSymbolFacts` (3 `call` + 3 `member-access` rows).
+A new reader that counts refs at a span must filter by kind. `raise`/`raise-expr`/`reraise`/`handle`/`handle-all` are exception facts
 (deep parse only; never resolved); `event-binding` is a DFM event hookup (name = handler).
 `property-spec` is a name a property's `read`/`write`/`stored` gives (receiver_text = the owner's qualified name), `record-field` a field name in a record constant
 (receiver_text = the path from the constant's type: `TBox.Pts[]`); both bind `refs.symbol_id` only (or `external_target`): no call edge, no `member_accesses` row.
@@ -317,7 +479,7 @@ variable passed at position `src_index` of an earlier call).
 
 All three live in `schema_meta` and drive "is this index current".
 
-* **schema** `schema_version` (= `SCHEMA_VERSION`, 23): structural generation of the file.
+* **schema** `schema_version` (= `SCHEMA_VERSION`, 24; read range from `SCHEMA_READ_MIN` = 23): structural generation of the file.
 * **indexer** `indexer_fingerprint`, e.g. `v=1.25.0-alpha;schema=23;pp=1;plat=win64;cfg=debug;defs=42819f5f`:
   product/extractor version, schema, preprocessing on, platform, config, hash of the defines.
   A mismatch means rows were produced by a different extractor: re-parse. The extractor

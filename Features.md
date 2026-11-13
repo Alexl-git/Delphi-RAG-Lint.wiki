@@ -127,13 +127,14 @@ Find symbols, callers, callees, text and types in the index.
 | [syntax-count](syntax-count) | `syntax-count` |  |
 | [Type at Cursor](Type-at-Cursor) | drag-lint > Inspect Symbol > Type at Cursor; `typeat` |  |
 | [usages](usages) | `usages`; drag-lint > Find Usages... |  |
+| [uses-recover](uses-recover) | `uses-recover` |  |
 | [wiki](wiki) | `wiki` |  |
 
 ## Linting
 
 Rules, autofix, suppression markers and project-wide checks.
 
-**314 rules. 110 have an auto-fix. 261 are on by default.** 220 are built-in checks; 94 are external tree-sitter `.scm` rules you can read and extend in `rules\`. Run `drag-lint rules` for the always-current catalogue.
+**317 rules. 110 have an auto-fix. 263 are on by default.** 223 are built-in checks; 94 are external tree-sitter `.scm` rules you can read and extend in `rules\`. Run `drag-lint rules` for the always-current catalogue.
 
 | Category | Rules | With auto-fix |
 |---|---:|---:|
@@ -149,13 +150,13 @@ Rules, autofix, suppression markers and project-wide checks.
 | other | 12 | 3 |
 | platform | 10 | 4 |
 | policy | 3 | - |
-| project-wide | 48 | 6 |
+| project-wide | 51 | 6 |
 | refactoring | 20 | 8 |
 | resource-lifetime | 16 | 7 |
 | review-markers | 5 | 2 |
 | security | 22 | 2 |
 | structure | 12 | 6 |
-| **Total** | **314** | **110** |
+| **Total** | **317** | **110** |
 
 | Feature | Surfaces | Status |
 |---|---|---|
@@ -165,6 +166,7 @@ Rules, autofix, suppression markers and project-wide checks.
 | [Copy All Diagnostics](Copy-All-Diagnostics) | Structure form: Copy All Diagnostics; `lint` |  |
 | [Copy Diagnostics (Current File)](Copy-Diagnostics-Current-File) | About window: Copy Diagnostics (Current File); `lint` |  |
 | [Copy Selected Diagnostics](Copy-Selected-Diagnostics) | Structure form: Copy |  |
+| [Cycle edge written in an include (lint rule)](cycle-edge-in-include) | `lint-all`; `lint` |  |
 | [Data module reaching a global form (lint rule)](datamodule-form-global) | `lint-all` |  |
 | [Data-flow rules that know a parameter's mode](flow-out-arg-rules) | `lint-all` |  |
 | [Downgrade fixes (compat rules)](compat-downgrade-fixes) | `lint` | planned |
@@ -186,7 +188,7 @@ Rules, autofix, suppression markers and project-wide checks.
 | [Interfaced object set to nil (lint rule)](interfaced-object-nil-leak) | `lint-all` |  |
 | [Lint Buffer (Unsaved)](Lint-Buffer-Unsaved) | About window: Lint Buffer (Unsaved); `lint` |  |
 | [Lint rules on the static type of a reference](ref-type-rules) | `lint-all` |  |
-| [Lint rules](rules) | 314 rules, 110 fixable; `rules` |  |
+| [Lint rules](rules) | 317 rules, 110 fixable; `rules` |  |
 | [lint-project](lint-project) | `lint-project`; drag-lint > Code Quality > Project Structure Rules (god-class, layering...)... |  |
 | [lint-tree](lint-tree) | `lint-tree` |  |
 | [Opaque to analysis (lint rule)](opaque-to-analysis) | `lint-all` |  |
@@ -194,6 +196,7 @@ Rules, autofix, suppression markers and project-wide checks.
 | [Read but never assigned (lint rule)](read-never-assigned) | `lint-all` |  |
 | [Rename across every project that compiles a shared unit](Multi-Project-Rename) | `lint`; Structure form: Fix it; Structure form: Fix all in unit |  |
 | [Rescan this unit](Rescan-this-unit) | Structure form: Rescan this unit; `index` |  |
+| [RTTI unavailable (lint rule)](rtti-unavailable) | `lint-all` |  |
 | [Run AST Checks](Run-AST-Checks) | About window: Run AST Checks; `check-ast` |  |
 | [Run Diagnostics (didSave)](Run-Diagnostics-didSave) | About window: Run Diagnostics (didSave) |  |
 | [Run Lint All (Full Report)](Run-Lint-All-Full-Report) | drag-lint > Code Quality > Run Lint All (Full Report)...; `lint-all` |  |
@@ -210,7 +213,8 @@ DocInsight comments generated from the index, and drift detection.
 
 | Feature | Surfaces | Status |
 |---|---|---|
-| [bookmarks](bookmarks) | `bookmarks` |  |
+| [Bookmarks (IDE)](Bookmarks-IDE) | drag-lint > Bookmarks > List Bookmarks in This Unit...; drag-lint > Bookmarks > Go to Bookmark...; drag-lint > Bookmarks > Strip Bookmarks from This Unit...; drag-lint > Bookmarks > Restore Bookmarks... |  |
+| [bookmarks](bookmarks) | `bookmarks`; `bookmarks-strip`; `bookmarks-restore` |  |
 | [dl:wiki concept blocks](Wiki-Blocks-Authoring) | `wiki`; procedure: `docs\wiki\Wiki-Blocks-Authoring.md` |  |
 | [Doc Comment Stub (symbol)](Doc-Comment-Stub-symbol) | drag-lint > Generate & Export > Doc Comment Stub (symbol)...; `generate-docs` |  |
 | [doc-drift](doc-drift) | `doc-drift` |  |
@@ -232,8 +236,11 @@ Rename, extract, safe delete, uses cleanup and code stubs.
 | [allow](allow) | drag-lint > Code Quality > Allow a Finding on This Line...; `allow` |  |
 | [Create helper class](Create-helper-class) | Structure form: Create helper class; `create-enum-helper` |  |
 | [create-enum-helper](create-enum-helper) | `create-enum-helper`; drag-lint > Generate & Export > Enum Record Helper (symbol)... |  |
+| [Extract an interface from the members used (scratch + compile gate)](extract-interface) | `extract-interface` |  |
 | [extract-method](extract-method) | `extract-method`; drag-lint > Extract Method (selection)... (Ctrl+Alt+M) |  |
+| [Lint --fix through the compile gate](lint-fix-compile-gate) | `lint` |  |
 | [Narrow parameter types (compile-gated)](narrow-param) | `narrow-param` |  |
+| [Prepare heavy initialization for lazy loading (first phase)](lazy-init) | `lazy-init` |  |
 | [Quick-Fix: Add Unit for Inline Hint (H2443) at Cursor](Quick-Fix-Add-Unit-for-Inline-Hint-H2443-at-Cursor) | drag-lint > Uses & Dependencies > Quick-Fix: Add Unit for Inline Hint (H2443) at Cursor |  |
 | [Quick-Fix: Add Unit for Undeclared at Cursor (Ctrl+Alt+U)](Quick-Fix-Add-Unit-for-Undeclared-at-Cursor-Ctrl-Alt-U) | drag-lint > Uses & Dependencies > Quick-Fix: Add Unit for Undeclared at Cursor (Ctrl+Alt+U) |  |
 | [Quick-Fix: Convert Public Field to Property at Cursor](Quick-Fix-Convert-Public-Field-to-Property-at-Cursor) | drag-lint > Convert Public Field to Property at Cursor |  |
@@ -255,7 +262,7 @@ Rule-driven migration of legacy component types.
 |---|---|---|
 | [BDE and Data.DB rule books](convrules-book-split) | `tests/autotest/run_convert_book_split.ps1`; `ConvRulesEditor.exe` (Convert tab > rule book list) |  |
 | [Conditional #mapping authoring](convrules-editor-mappings) | `ConvRulesEditor.exe` (Mapping > Mappings...) |  |
-| [Convert Components](Convert-Components) | drag-lint > Convert Components > Convert Selected Component(s)...; drag-lint > Convert Components > Convert All of This Type on the Form...; drag-lint > Convert Components > Open Conversion Editor... |  |
+| [Convert Components](Convert-Components) | drag-lint > Convert Components > Convert Selected Component(s)...; drag-lint > Convert Components > Convert All of This Type on the Form...; drag-lint > Convert Components > Open Conversion Editor...; Form Designer: drag-lint: Convert Selected Component(s)...; Form Designer: drag-lint: Convert All of This Type on the Form... |  |
 | [Convert progress](convrules-editor-convert-progress) | `ConvRulesEditor.exe` (Convert tab progress line) |  |
 | [convert-apply #migrate (member, type and enum rename / DL_NONE)](convert-apply-migrate) | `convert-apply` |  |
 | [convert-apply](convert-apply) | `convert-apply` |  |
@@ -285,6 +292,7 @@ Call graphs, dependency reports, dead code, tester spreadsheets.
 
 | Feature | Surfaces | Status |
 |---|---|---|
+| [arch-diagram](arch-diagram) | `arch-diagram` |  |
 | [butterfly](butterfly) | `butterfly`; drag-lint > Uses & Dependencies > Call Graph (Butterfly)... |  |
 | [Call Graph (Butterfly)](Call-Graph-Butterfly) | drag-lint > Uses & Dependencies > Call Graph (Butterfly)...; `reverse-calltree` |  |
 | [callgraph](callgraph) | `callgraph`; drag-lint > Uses & Dependencies > Call Tree (callers or callees, N-deep)... |  |
@@ -299,7 +307,7 @@ Call graphs, dependency reports, dead code, tester spreadsheets.
 | [Find Dead Code](Find-Dead-Code) | drag-lint > Code Quality > Find Dead Code...; `find-deadcode` |  |
 | [Forms for testers (CSV)](Generate-Test-Helper-CSV) | drag-lint > Reports > Forms for testers (CSV)...; `forms-csv` |  |
 | [Impact / Blast Radius (symbol)](Impact-Blast-Radius-symbol) | drag-lint > Uses & Dependencies > Impact / Blast Radius (symbol)...; `impact` |  |
-| [Interface Implementors Report](interface-implementors) | `implementors`; `mcp get_implementors`; `lsp textDocument/implementation`; `lsp textDocument/codeLens` |  |
+| [Interface Implementors Report](interface-implementors) | `implementors`; `query implementors`; `mcp get_implementors`; `lsp textDocument/implementation`; `lsp textDocument/codeLens` |  |
 | [Overview (first-turn summary)](Overview-first-turn) | `overview` |  |
 | [Reverse Call Tree (clickable, Messages window)](Reverse-Call-Tree-clickable-Messages-window) | `reverse-calltree`; drag-lint > Uses & Dependencies > Reverse Call Tree (who calls this, N-deep)... |  |
 | [Reverse Call Tree (who calls this, N-deep)](Reverse-Call-Tree-who-calls-this-N-deep) | drag-lint > Uses & Dependencies > Reverse Call Tree (who calls this, N-deep)...; `reverse-calltree` |  |
@@ -362,6 +370,7 @@ The RAD Studio plugin, the language server, MCP and workspaces.
 | [drag-lint Panel (dockable)](drag-lint-Panel-dockable) | drag-lint > drag-lint Panel (dockable) |  |
 | [drag-lint](drag-lint) | View > Tool Windows > drag-lint |  |
 | [Engine heartbeat: the IDE tells a busy engine from a stuck one](heartbeat) | procedure: `docs\wiki\heartbeat.md` |  |
+| [Exception facts in the editor](editor-exception-facts) | `lsp`; `lsp textDocument/hover`; `lsp textDocument/codeLens`; `lsp draglint/callerCounts`; `lsp workspace/executeCommand`; `mcp get_exception_facts` |  |
 | [Help line (DL page)](ide-help-line) | View > Tool Windows > drag-lint; drag-lint > Help > Help on a feature...; drag-lint > Help > All features (web) |  |
 | [IDE Menu Reference](IDE-Menu-Reference) | procedure: `docs\wiki\IDE-Menu-Reference.md`; drag-lint > Help > IDE Menu Reference |  |
 | [ide-release](ide-release) | `ide-release` |  |
@@ -406,6 +415,7 @@ Which databases cover what, drift checks, raw dumps, self-tests.
 | [info](info) | `info` |  |
 | [Library Drift Check](Library-Drift-Check) | drag-lint > Index & Maintenance > Library Drift Check...; `library-drift` |  |
 | [Maintenance](Maintenance) | procedure: `docs\wiki\Maintenance.md` |  |
+| [manifest where / migrate (installed layout v2)](installed-layout-v2) | `manifest where`; `manifest migrate` |  |
 | [Open Plugin Log](Open-Plugin-Log) | About window: Open Plugin Log |  |
 | [resolve-uses](Maintenance) | `resolve-uses` | internal |
 | [selftest](Maintenance) | `selftest` | internal |

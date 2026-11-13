@@ -1,6 +1,6 @@
 # Run Lint All (Full Report)
 
-Runs the full rule catalog (314 rules, 261 on by default across 18 categories,
+Runs the full rule catalog (317 rules, 263 on by default across 18 categories,
 110 auto-fixable) against a project's indexed code and reports every surviving
 finding. Reach for it as the overall project health check.
 
@@ -31,7 +31,7 @@ doc-drift, cross-file `duplicate-code`) on a unit whose `dl:shared` marker lists
 several projects may be live only under another project's compile closure. One
 index cannot tell, so a plain `lint-all` skips the verdict on such a marker and
 says how many it left unjudged, in one note on stderr.
-`--shared-db <db>`, repeatable, names the other projects' indexes:
+`--shared-db <db>`, repeatable, names the other projects' indexes. Without it, the peers are the manifest projects named in the `dl:shared` headers of scanned units that carry a `dl:ok` marker (DBs from `--config` or the machine manifest; a name the manifest cannot resolve, or whose DB is missing, is no peer and the marker keeps the skip):
 ```
 drag-lint lint-all --db <A.sqlite> --shared-db <B.sqlite>
 ```
