@@ -58,6 +58,15 @@ in the [Effect Summary Legend](Effect-Summary-Legend). Older builds
 printed `Pure`; that word is no longer emitted. For the same data as a chart,
 see [`ask effects`](ask-effects).
 
+## The doc comment on the IDE card
+
+The JSON form (`hover --format json`, and the `model` of the language server's
+`draglint/hoverBundle`, which the IDE card is drawn from) carries the doc comment
+as `doc_lines`: the same lines `hover` prints in plain form -- `Summary:`, one
+`  Name -- text` per described parameter, `Returns:`, `Raises T: text`,
+`Remarks:`, `Example:`. It is an empty array when the symbol has no doc comment.
+Before 1.70 the model carried only `summary`, so the card showed no doc text.
+
 Hovering a forward declaration (`TFoo = class;`) shows the REAL declaration,
 led by `forward declaration -> line N`.
 
@@ -70,7 +79,7 @@ A property or field with resolved uses carries the analysis fact
 same line `document` writes into the managed block, in `--format md`, in the
 JSON `facts` array and in the IDE popup. Capped by `docs.max_callers` with
 `(+N more)`. A getter or setter shows `Used in (via property X): ...` -- the
-property accesses that ran that accessor (wave 148). Hover reads the one
+property accesses that ran that accessor. Hover reads the one
 index it was given, so uses recorded only in another project's index appear in
 `document --db A --db B` but not in the card.
 
@@ -92,6 +101,24 @@ dwell) is sent and the card appears when the answer arrives:
   strip reads `drag-lint: engine busy` and no new hover is asked; findings on
   the line still show. An engine silent for 60 seconds with questions pending
   is restarted automatically.
+
+## What the status strip says
+Resting the mouse on code asks about the place under the **pointer**; the menu
+command asks about the caret. When there is nothing to show, the strip at the
+bottom of the drag-lint window names what is there:
+
+| Under the pointer / caret | Strip |
+|---|---|
+| an identifier the index does not have | `drag-lint: 'DoExport' is not indexed` |
+| a keyword, directive, number, operator | `drag-lint: 'function' (keyword)` |
+| a word in a comment, string or compiler directive | `drag-lint: 'word' (in a comment)` |
+| white space, past the end of the line or file | `drag-lint: <SPACE> is under the cursor` |
+
+White space and the gutter are never asked about (a gutter line with findings
+shows them). An empty answer is said once; it is asked again when the pointer
+comes back or an index job ends. While a job runs the strip shows both: the note,
+and next to it `reindexing... 42% <phase>`. In a narrow window the note is
+shortened first. Engine busy or not ready has its own text.
 
 ## What it needs
 The `--db` flag is optional -- drag-lint auto-resolves the index when

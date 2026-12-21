@@ -18,7 +18,7 @@ drag-lint lint-all --db <project.sqlite> --rule argument-narrows
 | `interface-holder-of-non-refcounted` | ON | An interface variable assigned a `TComponent` / `TNoRefCountObject` / `TSingletonImplementation` descendant (a variable, `as`, a constructor, `Self`) |
 | `argument-narrows` | ON | A variable, field or function result passed to a narrower by-value numeric parameter of a project routine |
 | `redundant-cast` | ON | Also `T(a.b)`, `T(F(x))` and `x as T`; the index overrules the per-file type map for `T(x)` |
-| `unsafe-typecast-without-is` | OFF | Also `T(a.b)` and `T(F(x))`; with a row in `ref_types` the rule fires only when both ends are classes and the cast narrows |
+| `unsafe-typecast-without-is` | OFF | Also `T(a.b)` and `T(F(x))`; with a row in `ref_types` the rule fires only when both ends are classes and the cast narrows; since 1.67 `X is not T` / `not (X is T)` guards, an object the routine built with `T.Create*` and `Result := inherited NewInstance` count as guards (`lint <file>` without `--db` does not know the negated and constructed guards yet) |
 
 | `ui-access-in-thread-typed` | ON (1.47) | Thread code reads, writes or calls a member of a receiver whose static type is a UI class, directly or over resolved calls; see below |
 | `quit-from-thread` | OFF (1.47) | Thread code calls `PostQuitMessage`, `Application.Terminate`, `Halt` or `ExitProcess`: it ends the process, or posts WM_QUIT to the worker's own queue, from the wrong thread; see below |
@@ -55,7 +55,7 @@ Same thread code as `ui-access-in-thread-typed` (`Execute` of a `TThread` descen
 | Silent | `Self.Terminate` / `Terminate` of the thread itself; the same calls outside thread code; a project that declares its own `TThread` |
 | Never constructed | As above: a hint with ` (class never constructed)` appended |
 
-Real finding it was written for: `TExit.Execute` in ORM3 CLIENT `uMain.pas` calls `PostQuitMessage(0)` from a worker.
+Real finding it was written for: a thread's `Execute` in a real client application calls `PostQuitMessage(0)` from a worker.
 It needs the library index for the ancestry.
 ## What keeps a rule silent
 
@@ -73,8 +73,17 @@ Library callees are not checked.
 
 `with-on-temporary` reports constructors only: a function's result may be owned elsewhere.
 
-## Not a rule: `is-never-true`
+## `is-never-true`: what can fire in code that compiles
 
-`x is T` with unrelated classes does not compile (E2010), so in compiling code every finding of that
-shape would be an index error. `Intf is TSealed` compiles and can be proved, but the index does not
-record `sealed`, and that shape needs an extractor change for a test almost nobody writes.
+`is-never-true` is a rule (OFF by default) since 1.51; `sealed` is stored in `symbols.directives` since the 1.46
+parse. Measured with dcc64 37.0 (2026-12-04):
+
+| shape | compiler | rule |
+|---|---|---|
+| `Obj is TOther`, the two classes unrelated | E2010 | fires -- so in compiling code a finding of this shape means a wrong ancestry in the index |
+| `Obj is IFoo` (an object against an interface) | E2015 for every class | fires on a sealed class -- the same: only on code that does not compile |
+| `Intf is TSealed`, TSealed does not implement the interface | compiles | fires: the test can never succeed (the real finding) |
+| `Intf is TOpen` (not sealed) | compiles | silent: a descendant may implement it |
+
+Measured: 0 findings on two large application index copies (neither declares a `sealed` class), 0 on the 85
+library units that type-test against one of the library's 302 sealed classes. It stays OFF.

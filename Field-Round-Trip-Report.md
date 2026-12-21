@@ -4,8 +4,8 @@
 the report we have used as a benchmark on the Blueprint4 form's Operation Name
 column (`OPERAT.NAME`) -- from RAD Studio, and from a terminal.**
 
-Checked on 5 October 2026 against engine 1.20.6-alpha and the live ORM3
-indexes. Companion to [Charts and the IDE](Charts-and-the-IDE), which explains
+Checked on 5 October 2026 against engine 1.20.6-alpha and the live
+project indexes. Companion to [Charts and the IDE](Charts-and-the-IDE), which explains
 every output file and how to read a trace.
 
 ## What you get
@@ -35,8 +35,7 @@ Field round-trip (grid -> server -> SQL)...*. The plugin resolves the caret,
 rewrites `Blueprint4.TfrmBlueprint4.dxDBGrid1OperationVName` to
 `frmBlueprint4.dxDBGrid1OperationVName` from the DFM, shows it in a prompt, and
 runs `drag-lint ask` in the background. The trace opens in your browser, and
-the text comes back as a DocInsight block on the clipboard and in a small
-window. The picture is *Reports > Callers and callees (butterfly chart)...* with
+the text comes back as a DocInsight block in a small window with a Copy button. The picture is *Reports > Callers and callees (butterfly chart)...* with
 the caret on `SendDeltaOperation`. (The engine `ask` verb is still planned; the
 menu runs the same scripts as the terminal form below.)
 
@@ -83,7 +82,7 @@ Add a second entry for the pictures, identical except:
 
 ### Producing the benchmark report from the IDE
 
-1. Open any unit of the Micronite client, e.g. `Blueprint4.pas`, so it is the
+1. Open any unit of the client project, e.g. `Blueprint4.pas`, so it is the
    active editor tab.
 2. **Save all** (*File > Save All*). Then make sure the index is fresh: the
    script refuses a stale index (exit 3) and prints the exact `index` command
@@ -97,6 +96,9 @@ Add a second entry for the pictures, identical except:
    picture.
 6. Click any `@Blueprint4.ViewModel.pas:NNNN` in the page to land on that line
    in the IDE.
+7. The picture is large: it opens fit to width. Wheel = zoom at the cursor, drag = pan, **Fit** / **100%** / **+** / **-** buttons, key **0** = fit.
+   The steps where the trace stops (the `N unresolved` of the END TRACE line) and any `dangling:` note are amber and dashed, listed in a legend
+   above the picture; click the legend entry or the END TRACE count to jump to the step.
 
 ## From a terminal (the same thing, verified)
 
@@ -105,11 +107,11 @@ From the repository folder:
 ```
 drag-lint ask round-trip `
     --target frmBlueprint4.dxDBGrid1OperationVName `
-    --project C:\Projects\DB\ORM3\CLIENT\Micronite2027.dproj --open
+    --project C:\Projects\MyApp\CLIENT\MyApp.dproj --open
 
 drag-lint ask butterfly `
     --target Blueprint4.ViewModel.TBlueprint_ViewModel.SendDeltaOperation `
-    --project C:\Projects\DB\ORM3\CLIENT\Micronite2027.dproj --open
+    --project C:\Projects\MyApp\CLIENT\MyApp.dproj --open
 ```
 
 * Answers land in `%TEMP%\drag-lint-reports\<question>-<target>\`.
@@ -153,9 +155,15 @@ IDE plugin. To produce this report you need:
 Then add the two Tools entries, with your `drag-lint.exe` path in the Program field, and follow the steps above with your own form
 and column.
 
+## The pictures of the trace
+
+`round-trip` also draws its trace (`graph.svg` / `.png` / `.pdf`, and on the
+bundle's `index.html`): by default every step, condition and contract in cards
+per routine; with `--mode data-flow` only where the value goes -- see
+[Round-trip data-flow diagram](round-trip-data-flow).
+
 ## Not yet
 
 * The *drag-lint > Reports* menu runs `drag-lint ask`;
   the Tools entries above remain the fallback without the plugin.
-* `round-trip` as a picture; today it is text.
 * A Graphviz location setting for the chart scripts.

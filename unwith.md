@@ -8,13 +8,16 @@ names still compiles, and then reads the wrong thing.
 
 ```
 drag-lint unwith --db <db> [--in <F> [--line <N>]] (--plan | --apply --project <X.dproj>)
-                 [--platform <p>] [--rsvars <bat>] [--build-timeout <s>] [--library-db <L>|none] [--no-backup] [--json]
+                 [--platform <p>] [--rsvars <bat>] [--build-timeout <s>] [--library-db <L>|none] [--exclude-under <dir>]... [--no-backup] [--json]
 ```
 
 `--plan` writes nothing: for every `with` in the file (or, without `--in`, the project) it prints `candidate` or
 `refused <kind>: <why>`; with `--in` also what each identifier becomes and what it binds to today. `--apply` writes the
 candidates. Exit codes: 0 plan printed or applied; 1 the `--line` with refused, nothing to apply, or the gate or the proof
 refused and rolled back; 2 a usage error or a failed rollback.
+
+`--exclude-under <dir>` (repeatable) leaves every file under that folder out of a project-wide run, for example a generated
+region that a regenerate would put the `with` back into. A file named with `--in` is never excluded.
 
 Nested `with`: the innermost goes first; the outer refuses `inner-with-first`. Reindex and run again.
 
@@ -58,3 +61,33 @@ the `with` to the first use; a failing `as` is covered by `cast-after-side-effec
 `drag-lint lint --fix --fix-rule with-statement --db <db> [--in <f.pas> [--fix-line <L>]] [--apply --project <X.dproj>]`
 is the same run as `unwith`: without `--apply` it prints the plan, with it the gate builds and rolls back as above.
 `--apply` without `--project` exits 2.
+
+### Fix all (`lint --fix` without `--fix-rule`, the IDE's Fix all in unit) -- 1.52.2
+
+The fix-all run fixes `with-statement`, `nested-with` and `with-hides-outer-symbol` one `with` per finding, and since
+1.52.2 every such fix carries the same **after proof** as `unwith --apply`:
+
+1. the plan's rewrite of that one `with` is written to a **copy** of the file in a fresh scratch folder (same file
+   name, plus the sibling `.inc` files when the rewrite names an include) -- since 1.52.3 your source file is never
+   written by the proof, also not on a dry run (up to 1.52.2 the rewrite went over the file and was put back);
+2. the file's row in a **copy** of the run's `--db` is pointed at that copy, which is re-indexed into it (a child
+   `drag-lint index <copy> --db <db copy>`, bounded at 10 minutes; the real DB is never written);
+3. every ref of the rewritten body must bind to what it bound before. Only a proof that held hands the edit to the
+   fix run; the copies are deleted either way.
+
+A changed binding, or a proof that cannot run, **declines** the fix and prints one note on stderr:
+
+```
+drag-lint: note: with-statement fix at UwCases.pas:92 declined -- rebind-after: 1 of 3 ref(s) bind elsewhere after the rewrite, first: UwCases.pas:93:35 Count: UwTypes.TBase.Count|... -> UwCases.CaseSilentRebind.Count|...; the file is not changed
+```
+
+`after-proof-unavailable: ...` in place of `rebind-after` means the re-index failed (its log is named) or was cancelled.
+The fix stays tagged *risky*: each `with` is proven alone, against the file as indexed. The compile gate (`--apply`
+with a project) still runs on the combined edit afterwards. Guards: `DLTester DLT.T3s12.WithFixAfterProof`,
+`tests\autotest\run_unwith_disk_proof.ps1` (no write event on the source during a dry run or a declined apply).
+
+A **class** target needs its ancestors (`TObject` at least), so the fix-all run opens the platform library exactly as
+`unwith` and the rename / refactor verbs do (since 1.52): every
+`--library-db`, or with none the manifest's platform library, opened once per run and named by one stderr NOTE.
+`--library-db none` declines every class target with `unresolved-ancestor`; record targets are still fixed. Without
+`--apply` nothing is written; `--apply` writes through the compile gate. Covered by the regression tests.

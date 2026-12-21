@@ -4,7 +4,7 @@ Asks one report question -- who writes this field, which tables this routine
 touches, what this unit depends on, and the other 24 -- and prints the answer as
 text. Reach for it when you want the answer on stdout (an agent, a script, a
 terminal) rather than in the IDE: it is the same answer the **drag-lint > Reports**
-menu puts on the clipboard, because that menu now runs this verb.
+menu shows in its report window (Copy button), because that menu now runs this verb.
 
 ## What it answers
 
@@ -25,7 +25,7 @@ except `round-trip` ([Field-Round-Trip-Report](Field-Round-Trip-Report)) and
 ```
 drag-lint ask <question> --target <T> [--project <P.dproj> | --in <U.pas> | --db <index>]
               [--to <routine B>] [--server-db <idx>] [--sql-db <idx>] [--counterpart-db <idx>]
-              [--depth N] [--cap N] [--surface-cap N] [--control <C>] [--mode write|read|both] [--max-rows N]
+              [--depth N] [--cap N] [--surface-cap N] [--control <C>] [--mode write|read|both|density|severity|full|data-flow] [--max-rows N] [--since <rev|YYYY-MM-DD>] [--min-support N]
               [--out-root <dir>] [--pairs-file <report-pairs.json>] [--allow-stale] [--plain] [--open] [--resolve-only]
 ```
 
@@ -38,9 +38,12 @@ drag-lint ask <question> --target <T> [--project <P.dproj> | --in <U.pas> | --db
 | `--db <index>` | The project index itself, skipping resolution (never its freshness check). |
 | `--to <B>` | Routine B of the `path` question (`--target` is routine A). |
 | `--server-db`, `--sql-db` | The SERVER and SQL-script indexes that `round-trip`, `lands-where`, `consumers` and `feeds-from` also read. Default: the pair in `report-pairs.json`. |
-| `--counterpart-db` | The other side of `crosses-boundary`. Default: the pair's other index. |
+| `--counterpart-db` | The other side of `crosses-boundary`, `sent-not-handled` and `architecture-delta` (for the last, `--db` is the AFTER index and this the BEFORE index). Default: the pair's other index. |
 | `--depth`, `--cap`, `--surface-cap`, `--control`, `--mode` | Passed to the chart, as the question's page describes. |
+| `--mode data-flow` | `round-trip` only: draw the [data-flow diagram](round-trip-data-flow) instead of the full chart (`full`, the default). The text answer is the same. |
 | `--max-rows N` | Rows printed from the chart (default 80). |
+| `--since <rev\|YYYY-MM-DD>` | `change-coupling` only: the history read. A revision is exclusive, a date inclusive. Default: the whole history. |
+| `--min-support N` | `change-coupling` only: the least number of shared commits a pair needs to be listed (default 2). |
 | `--out-root <dir>` | Where the bundle folder (chart, page, trace) is written. Default `%TEMP%\drag-lint-reports`. |
 | `--pairs-file <f>` | The pairing file. Default `%APPDATA%\drag-lint\report-pairs.json`, else the repository's `charts\report-pairs.json`. |
 | `--allow-stale` | Answer from a stale index anyway, with a note on stderr. |
@@ -79,9 +82,9 @@ the pair in `report-pairs.json`; with neither it draws the one side and says so.
 ## Examples
 
 ```
-drag-lint ask who-writes --target Blueprint4.TfrmBlueprint4.FNoRecursion --project C:\Projects\DB\ORM3\CLIENT\Micronite2027.dproj
-drag-lint ask round-trip --target frmBlueprint4.dxDBGrid1FtrsVNum --project C:\Projects\DB\ORM3\CLIENT\Micronite2027.dproj --plain
-drag-lint ask deps --target uPipeSessionBuilder --in C:\Projects\DB\ORM3\SERVER\uPipeSessionBuilder.pas --open
+drag-lint ask who-writes --target Orders.TfrmOrders.FNoRecursion --project C:\Projects\MyApp\CLIENT\MyApp.dproj
+drag-lint ask round-trip --target frmOrders.dxDBGrid1FtrsVNum --project C:\Projects\MyApp\CLIENT\MyApp.dproj --plain
+drag-lint ask deps --target uPipeSessionBuilder --in C:\Projects\MyApp\SERVER\uPipeSessionBuilder.pas --open
 ```
 
 ## Related

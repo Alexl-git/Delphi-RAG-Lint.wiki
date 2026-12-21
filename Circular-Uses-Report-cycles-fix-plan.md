@@ -25,14 +25,14 @@ follow the `--plan` playbook (measured below), but that is optional.
 5. A refused group: `drag-lint cycles --db <db> --plan > cycle-plan.md` prints the by-hand playbook.
 ## Running it from the CLI
 ```
-drag-lint cycles --db <file.sqlite> [--edges] [--causes] [--hub] [--plan [--hub-surface [--apply]] [--project <X.dproj>]] [--f2047 [--unit <stem>]] [--format json|text]
+drag-lint cycles --db <file.sqlite> [--edges] [--causes] [--hub] [--plan [--no-hub-surface | --hub-surface [--apply]] [--project <X.dproj>]] [--f2047 [--unit <stem>]] [--format json|text]
 ```
 `--edges` and `--causes` add detail to the cycle report; `--hub` tells a star from a
 tangle: per group the hub units (a unit whose removal leaves the rest acyclic), the uses
 edges and reference weights on each side, whether cutting one side alone breaks the group,
 what the spokes take from the hub (globals with the member names read through them,
 routines), what the hub takes from the spokes, and the dead `uses` inside the group
-(read-only, no planner; JSON adds `hubs[]` and `zero_ref_edges` per group); `--plan --hub-surface` plans recipe R3 for such a star with one hub read through one global: a new leaf unit `<Hub>.Hub` holding an interface with one property per field and one method per method the spokes read through the global, the hub class implementing it with an AfterConstruction / BeforeDestruction hand-over, and a receiver-only rewrite in each spoke (`frmMain.edtX` becomes `MainHub.edtX`); `Inc` / `Dec` of an integer field becomes an assignment; `Assigned(<global>)` becomes `Assigned(MainHub)` and any other bare use of the global (passed as a value, compared with nil, cast) becomes `MainHubAsForm`, a nil-safe function in `<Hub>.Hub` over the interface's `AsForm` property, typed with the hub class's one library class ancestor (`TForm`, `TdxRibbonForm`, `TComponent`; phase P4, 1.49); `with <global> do` (with-member), a write to the global or a designer field, `FreeAndNil` / `CreateForm` / `@` of the global or another var-parameter use, or an ancestor's member the platform library does not declare, refuses only that spoke; a free routine of the hub that a spoke still calls goes through an R1 pointer in `<Hub>.Hub` (`<Name>Ptr`, assigned in the hub's initialization; a call from the spoke's initialization keeps that spoke's edge); the dry run is the normal playbook with R3 and the `--hub` block in place of Part A for a hub-shaped group (a group R3 refuses gets one note line and the planner's plan), and `--causes --format json --hub-surface` gives R3's `fix` object (`part: r3`) for such a group without running the planner; OFF by default, `--apply` writes one group (`.BCK<n>` backups) and runs no compile gate yet (build after it); `--plan` produces the
+(read-only, no planner; JSON adds `hubs[]` and `zero_ref_edges` per group); `--plan` (since 1.51 without a switch, when the recipe predicts that the group breaks; `--no-hub-surface` = the planner's own plan for every group) and `--plan --hub-surface` (by name: also a group R3 cannot break, a note per group it refuses, and what `--apply` and the `--causes --format json` fix object need) plan recipe R3 for such a star with one hub read through one global: a new leaf unit `<Hub>.Hub` holding an interface with one property per field and one method per method the spokes read through the global, the hub class implementing it with an AfterConstruction / BeforeDestruction hand-over, and a receiver-only rewrite in each spoke (`frmMain.edtX` becomes `MainHub.edtX`); `Inc` / `Dec` of an integer field becomes an assignment; `Assigned(<global>)` becomes `Assigned(MainHub)` and any other bare use of the global (passed as a value, compared with nil, cast) becomes `MainHubAsForm`, a nil-safe function in `<Hub>.Hub` over the interface's `AsForm` property, typed with the hub class's one library class ancestor (`TForm`, `TdxRibbonForm`, `TComponent`; phase P4, 1.49); `with <global> do` (with-member), a write to the global or a designer field, `FreeAndNil` / `CreateForm` / `@` of the global or another var-parameter use, or an ancestor's member the platform library does not declare, refuses only that spoke; a free routine of the hub that a spoke still calls goes through an R1 pointer in `<Hub>.Hub` (`<Name>Ptr`, assigned in the hub's initialization; a call from the spoke's initialization keeps that spoke's edge); the dry run is the normal playbook with R3 and the `--hub` block in place of Part A for a hub-shaped group (a group R3 refuses gets one note line and the planner's plan), and `--causes --format json --hub-surface` gives R3's `fix` object (`part: r3`) for such a group without running the planner; `--apply` needs the switch by name, writes one group (`.BCK<n>` backups) and runs no compile gate yet (build after it); `--plan` produces the
 refactoring playbook; `--f2047` narrows the report to the interface-only cycles
 the compiler rejects with F2047 (`--unit <stem>` limits it to one unit's cycle);
 `--format` selects `json` or `text` output. `--fix` makes the edits
@@ -61,6 +61,41 @@ optional Part B names the edge that can be cut next; re-running `--plan` after
 Part A prints it as the same kind of steps. When no edge can be cut mechanically
 (it carries a routine, or a class whose bodies use the cycle), the playbook says
 so and gives the standard remedy instead of guessing.
+
+### A star around one hub: the hub surface comes first (since 1.51)
+
+A group with exactly one hub unit that the others read through one global instance (a main form that
+creates every data module and is read by each of them) is planned differently. Since 1.51 `--plan` asks
+the hub-surface recipe (R3) first, without a switch: when R3 predicts that the group breaks, the group's
+section is headed `hub-shaped -- recipe R3 in place of Part A / Part B` and holds the `--hub` block and
+the R3 plan (the new `<Hub>.Hub` unit in full, the hub edits, the spokes rewritten); its last lines name
+the command that writes it (`cycles --plan --hub-surface --cycle <n> --apply`) and the way back.
+Every other group -- no single hub, or a hub R3 cannot cut completely -- gets the plan described above,
+byte for byte what `--no-hub-surface` prints.
+
+* `--no-hub-surface`: the planner's own plan for every group.
+* `--hub-surface`: R3 by name. It also shows R3 for a group it cannot break (with what keeps the group)
+  and one note per group it refuses.
+* Since 1.52 the same default holds for writing (`--plan --apply`), for `cycles --fix`
+  and for the `--causes --format json` fix object: R3 for a group it predicts to break, the planner for
+  every other group, byte for byte what `--no-hub-surface` gives. Without `--cycle` / `--unit`, `--fix`
+  and `--plan --apply` take the first group R3 breaks. `--no-hub-surface` restores the old default
+  everywhere (`--plan --apply --no-hub-surface` writes nothing).
+* `cycles --fix --hub-surface` (since 1.51.1): R3 through the compile gate, as the planner's fix -- the
+  project is built before the edit, the files are written under `.BCK<n>` backups, the project is built
+  again, and a failed build rolls every file back byte-identically (the new `<Hub>.Hub` unit is removed).
+  Then the project is re-indexed and `cycles` must match the prediction. The `cycle-fix/1` document
+  says `part` `r3` and `recipe` `hub-surface`; a group R3 plans but cannot break is refused
+  `hub-surface-group-stays`, one it does not plan keeps R3's reason (`not-hub-shaped`, ...). `--part`
+  does not combine with it. The `--causes --format json --hub-surface` fix object names these gated
+  commands. The new unit is not added to the `.dpr` / `.dproj`: it sits beside the hub, where dcc finds it.
+
+Why the default changed: the recipe was applied to a copy of a 78-unit application (one main form, 76
+units reading it through its global at 1665 places, 10 free routines of the hub called from the spokes).
+77 files were rewritten and one unit added; the project then built with 0 errors and the same warnings
+as before, and after a re-index `cycles` reported no circular dependency. `cycles --plan --apply`
+writes without a compile gate: build the project after it (the `.BCK<n>` files beside each written file are the way
+back), or use `cycles --fix --hub-surface --apply`, which does.
 
 ## Worked example, and whether a model can follow it
 
@@ -117,7 +152,7 @@ nothing. A `--shadow-out` dir is never deleted. In the JSON, `shadow_kept` says 
 still exists after the run.
 
 **Apply.** `--apply` runs the same plan, then:
-1. the baseline build must pass (else `dirty-baseline`, nothing written) -- except a baseline whose ONLY error is an `F2047 Circular unit reference` on a unit of the Part A group being fixed (owner ruling 2026-10-25): the plan is made anyway, `baseline.status` is `f2047-in-group`, and the build after the edit is the only proof;
+1. the baseline build must pass (else `dirty-baseline`, nothing written) -- except a baseline whose ONLY error is an `F2047 Circular unit reference` on a unit of the Part A group being fixed: the plan is made anyway, `baseline.status` is `f2047-in-group`, and the build after the edit is the only proof;
 2. every file it touches is backed up as `<file>.BCK<n>` (the lowest free n) plus a
    `recovery.txt`, unless `--no-backup`;
 3. the edits are written and the project is built in place; one bounded repair (R4: a cast
@@ -126,7 +161,8 @@ still exists after the run.
    sources byte for byte but not the DCUs the failed build wrote: **rebuild the project after a
    rollback** before you trust its output;
 4. the project is re-indexed (unless `--no-reindex`) and `cycles` re-run: the output must
-   equal the plan's prediction.
+   equal the plan's prediction. The note that library-bound edges are pending is reported but not
+   compared: it is about calls into the platform library, not about the uses graph.
 
 Exit codes with `--apply`: **0** written and verified (or written with `--no-reindex`);
 **1** refused, rolled back after a compile error or build timeout, or written but not
@@ -153,7 +189,8 @@ implements an `I<Class>Surface` interface declared in its leaf, and the consumer
 **JSON.** `--format json` prints one `cycle-fix/1` document: `mode`, `cycles[]` (per group:
 `n`, `units`, `part`, `verdict`, `recipe`, `edge`, `refusals[]`, `moves`, `uses`, `new_units`,
 `edits`, `compile`, `baseline`, `repairs`, `written`, `backups`, `reindex`, `predicted`,
-`actual`, `verified`), `shadow`, `shadow_kept`, `baseline`, `ok`, `exit_code`. An error that
+`actual`, `verified`; `edits` names every existing file `--apply` will write -- a file the recipe
+rewrites as a whole, as `hub-surface` does, has `kind` `rewrite` and no line numbers), `shadow`, `shadow_kept`, `baseline`, `ok`, `exit_code`. An error that
 ends the run before any group is planned (bad flags, a `--library-db` that does not open) is
 the document `{schema, error, ok: false, exit_code: 2}`. Separately,
 `cycles --format json --causes [--project <X.dproj>]` adds a `fix` object to every group of
@@ -209,7 +246,7 @@ The engine never guesses; every kind it can give:
   mechanically and pass the compile gate).
 * **R1 (routine-call inversion):** `not-a-routine`, `signature-in-cycle`,
   `overloaded-routine`, `signature-unknown`, `qualified-ref` (a name qualified by the declaring unit that the plan can neither redirect nor move: another routine of that unit, or the inverted routine in a shape it cannot rewrite, such as `@Unit.Foo`; `Unit.Foo(2)` of the inverted routine itself becomes `FooPtr(2)`, a comment or a string is not a use, and a global moves and is rewritten, see below), `name-shadowed` (since 1.44: a line to rewrite also holds `Foo` bound to something else, a nested routine, a method or a parameter, as in `Foo(1); Unit.Foo(2);`, or `Unit` there is a local of the consumer; the rewrite works on the text of the line, so it would call the pointer instead; on separate lines the plan is sound and goes ahead), `routine-not-called` (`@F`, a parameterless function as an argument, an argument on a line of its own; a routine passed as a whole argument is redirected, see below),
-  `init-order` (the consumer's initialization section runs the call and, since 1.50, the program's uses order does not prove that the declaring unit initializes first -- see "Init order proved from the program" below; the reason says which condition failed), `finalization-order` (since 1.43: the consumer's finalization section runs the call, and the declaring unit, finalized first after the cut, has statements in its finalization section or a variable of a type the compiler may finalize), `unsupported-directive`, `duplicate-identifier` (the leaf already declares the
+  `init-order` (the consumer's initialization section runs the call and, since 1.50, the program's uses order does not prove that the declaring unit initializes first -- see "Init order proved from the program" below; the reason says which condition failed), `finalization-order` (since 1.43: the consumer's finalization section runs the call, and the declaring unit has statements in its finalization section or a variable of a type the compiler may finalize; since 1.51 only when the program's uses order does not prove that unit is finalized AFTER the consumer -- see "Finalization order proved from the program" below; since 1.51 the metaclass hand-over and the constructor inversion pass the same check), `unsupported-directive`, `duplicate-identifier` (the leaf already declares the
   pointer type or variable differently and every suffix up to 99 is taken; an identical declaration is
   reused, a different one gets the lowest free suffix; since 1.44 also when the consumer, the declaring unit or a class member already declares `FooPtr`, which would win over the pointer). `unit-leaves-program` is NOT a refusal
   any more (since 1.34.1): when the declaring unit is used only by the consumer and the
@@ -221,7 +258,7 @@ The engine never guesses; every kind it can give:
   write into a record-typed member are refused), `construction`, `class-method` (an instance
   method the consumer calls inside `with ... as TX do` is carried as an interface method, its
   signature copied verbatim and dispatch to an override unchanged; a class method or a method
-  taken as a pointer is refused), `overloaded-routine`, `signature-in-cycle`, `class-ref`,
+  taken as a pointer is refused -- `OnX := M` inside the `with` body with M a method of the `with` target; an event property of the class assigned a consumer method or nil there, `OnX := Handler`, is carried with a setter and the handler still binds to the consumer, pinned 1.69 by DLTester area `v169cyc`), `overloaded-routine`, `signature-in-cycle`, `class-ref`,
   `type-decl` (a declaration of the class type other than a routine local `V: TX;` alone on
   its line -- since 1.42 such a local is retyped to the interface when every use of it is
   `V := X as TX`, `V := nil`, `Assigned(V)`, a compare with nil or `V.M` with M a member the
@@ -238,7 +275,9 @@ The engine never guesses; every kind it can give:
   reused, a different one gets the lowest free suffix), `no-iinterface`, `ref-counted`, `receiver-unknown`, `cast-unseen`
   (no IInterface ancestor outside the cycle; the walk continues past one declared inside it),
   `exception-semantics` (since 1.47 only when the name of the helper below is taken: a consumer that handles EInvalidCast and casts with an unguarded `as` gets `function As<Surface>(const pX: TObject): I<Surface>` before the routine that casts -- nil for nil, else the interface, else `raise EInvalidCast.CreateRes(@SInvalidCast)`, the class and message the failed class cast raised; every `X as TX` of that consumer goes through it; since 1.49 an `as` whose receiver's static type is unknown -- `GetOwner as TX` -- goes through the same helper instead of refusing `receiver-unknown`, handler or not; a hard cast `TX(X).M` under an EInvalidCast handler becomes `(X as I).M` and the plan states that behaviour change), `ancestry-unknown`, `with-member`, `unresolved-qualified-type`,
-  `type-unresolved`, `leaf-uses-cycle`.
+  `type-unresolved` (no index tells which unit declares a member's type: in practice a unit the compiler finds only as a `.dcu`; a System-unit type such as `TArray<T>`, `UInt32` or `TDate` needs no uses entry and is not refused since 1.69), `leaf-uses-cycle`.
+
+A third-party unit (DevExpress, Spring4D, JVCL ...) is found only when its source is indexed in the project DB or in the `--library-db` you pass; the platform library DB (`resolve-dbs --platform <p>`) covers the RTL / VCL only. When a member type comes from a third-party unit that no index reads, the run refuses it `type-unresolved` (the reason names `--library-db` when none was read): index the third-party sources (a library DB of its own, named with `--library-db`) and run again.
 
 ### Four shapes that are cut since 1.43
 
@@ -254,8 +293,8 @@ The engine never guesses; every kind it can give:
   reason: the declaring unit keeps using the consumer, so it is finalized FIRST. The call is planned only
   when that cannot be seen (no statement in the declaring unit's finalization section, and every variable
   of a type known to need no finalization: an ordinal, a float, a pointer, a class, a plain procedural
-  type); otherwise `finalization-order`. The check reads the declaring unit only, not what the routine
-  calls.
+  type), or (since 1.51) when the program order proves the declaring unit is finalized after the consumer;
+  otherwise `finalization-order`. The check reads the declaring unit only, not what the routine calls.
 * **`Unit.GVar`.** A qualified name is no reference in the index. A global of the declaring unit that the
   consumer names qualified now moves with the edge, and every code occurrence of `<Unit>.<Name>` of a moved
   declaration, in the source and in every unit that uses it (Part A and Part B), becomes
@@ -292,6 +331,28 @@ carries the same text as `fix.edges[].init_order`. The proof holds for one uses 
 .dpr or of a uses clause can reverse it, and `init-order-hazard` (which since 1.50 also follows a variable
 declared in a used unit, the pointer's leaf, and assigned in the declaring unit's initialization) reports
 the nil read then.
+
+### Finalization order proved from the program (since 1.51)
+
+A call that runs from the consumer's FINALIZATION section (in it, or in a routine it names) reaches the
+declaring unit after the cut through the pointer, which is still assigned there. What can go wrong is the
+declaring unit's own state: if that unit is finalized first, its finalization section has run and its
+managed globals are gone. Delphi finalizes units in the exact reverse of the initialization order (pinned
+by `run_cyclefix_final_order_proof_dcc.ps1` on six compiled and run programs), so "the declaring unit
+initializes first, before and after the cut, in every program" -- the init-order proof above -- is "it is
+finalized after the consumer". The check, for R1, the metaclass hand-over and the constructor inversion:
+
+| Case | Result |
+|---|---|
+| The declaring unit's finalization cannot be seen (no statement in its section, no variable of a type that needs finalization) | planned, no proof needed |
+| The init-order proof holds | planned; the step prints `finalization order: `B` is finalized after `A`: finalization runs in the reverse order of initialization, and `B` initializes before `A` in `X.dpr` (position n before m; ...). This holds for this uses order only: ...`; JSON `fix.edges[].final_order` |
+| After the cut the consumer no longer reaches the declaring unit (always so in a two-unit cycle) | refused `finalization-order`: "... and after the cut `B` is finalized first: ..." |
+| Any other failed condition of the init-order proof | refused `finalization-order`: "... and `B` may be finalized first, after which ...; finalization runs in the reverse order of initialization, and " + the init-order reason (positions and the entry to reorder, a conditional entry, no program) |
+| The edge is weighed on the graph predicted after Part A | refused, "; re-checked against the program order once Part A is applied" |
+
+No lint rule re-checks a proved finalization order: `finalization-after-dependency` follows certain call
+edges, and a call through the pointer is none. A later uses change that reverses the order lets the call
+run after the declaring unit is finalized.
 
 ### Never automatic, and why (since 1.50)
 
@@ -338,8 +399,9 @@ Only this closed set is planned, every other site refuses `ctor-inversion-surfac
 * one constructor per class, not overloaded, every parameter type a plain name that is a System built-in or
   lives in a unit outside the cycle that the interface of TX's unit already uses;
 * the program lists TX's unit (nothing else may use it after the cut, and its initialization assigns the pointer);
-* the consumer's initialization section neither holds the call nor names the routine that makes it, its finalization
-  does not hold it (`init-order`'s check of R1).
+* the consumer's initialization section neither holds the call nor names the routine that makes it (`init-order`'s
+  check of R1); a call its finalization section holds or names passes R1's `finalization-order` check (since 1.51;
+  before, every call written in the finalization section was refused and one in a routine it names was not checked).
 
 Stays refused on purpose: a temporary (`TX.Create(nil).Show`, `with TX.Create do`), `Result := TX.Create`, a global or
 a property of the class type, the slot passed as an argument, a property written through it, `TX.ClassMethod`
@@ -358,7 +420,7 @@ class when it covers every use, but the base class is sound in every case the wh
 
 With the flag a field in the published section, or an unlabelled one, is refused when the consumer would pull it: a `.dfm` streams into it. A library property written through the slot, a temporary, `L.Extract` and `L.First` stay refused.
 
-A lifted site is not a cut cycle. On a hub-shaped group (N units read the hub form's global, the hub creates them all) the interface `uses` edges go and the implementation cycle stays, so count sites planned, sites applied and compiled, and cycles cut separately. A data module gets a new ancestor without a `.dfm`: it loads at run time (the guard runs it); opening it in the form designer is not proved. Design and measurements: `docs\superpowers\specs\2026-11-06-ctorinv-loader.md`.
+A lifted site is not a cut cycle. On a hub-shaped group (N units read the hub form's global, the hub creates them all) the interface `uses` edges go and the implementation cycle stays, so count sites planned, sites applied and compiled, and cycles cut separately. A data module gets a new ancestor without a `.dfm`: it loads at run time (the guard runs it); opening it in the form designer is not proved.
 
 ### A library member through a `with` body or a cast (R2, since 1.43)
 
@@ -401,15 +463,15 @@ leaf + interface name.
 * **Overlapping `with` bodies** (nested, or one `with X as TA, Y as TB do`, since 1.43): each class checks every bare
   name of its whole body, so a name either class declares is carried by that class or the edge is refused, and
   the nesting order, unchanged by the rewrite, decides between two carriers as it did between the classes.
-  Measured on 1.43.0-alpha (un_cyclefix_r2_multiclass_dcc.ps1, 153 checks): the nested form, the comma form and a head spread over two lines each plan exit 0 with two interfaces, the followed copy builds and prints byte-identical output; a library method such as Free bare inside the overlapping bodies refuses with-member (not multiple-classes) and nothing is planned.
+  Measured on 1.43.0-alpha (run_cyclefix_r2_multiclass_dcc.ps1, 153 checks): the nested form, the comma form and a head spread over two lines each plan exit 0 with two interfaces, the followed copy builds and prints byte-identical output; a library method such as Free bare inside the overlapping bodies refuses with-member (not multiple-classes) and nothing is planned.
 * **Still refused:** `other-ref` on the edge's line for an `as` operand that is an interface, or an `is` / `as` operand that is an alias, which the planner
   could not move out either (the refusal names the line); the `with-member` shapes above. Read the edge's line: the verdict of the whole cycle is often `coupling-remains`, because the other direction would have to move a class with bodies. `X is <interface>` is not one of these shapes: it does not compile (`E2015`, for a class or an interface on the left), so only `as` reaches the planner; an interface or alias that can move goes to the leaf and the plan is mechanical.
 * `--plan`, `tools\follow-cycle-plan.ps1` and `--fix --apply` apply the same bytes; guard
-  `tests\autotest\run_cyclefix_r2_multiclass_dcc.ps1`.
+  `tests\dltester\areas\t4e7\DLT.T4e7.CyclefixR2MulticlassDcc.pas` (the DLTester twin of the retired run_cyclefix_r2_multiclass_dcc.ps1).
 
 ### What the fix handles when names or call shapes already exist
 
-These cases used to refuse and are now applied (lane CYC-C), or are predicted the same way by `--plan` (CYC-B):
+These cases used to refuse and are now applied, or are predicted the same way by `--plan`:
 
 * **Names already in the leaf (routine-call inversion).** If the leaf unit already declares the pointer
   names, identical `T<Routine>Ptr` / `<Routine>Ptr` text is reused and nothing is inserted; different text gets

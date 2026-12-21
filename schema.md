@@ -3,6 +3,8 @@
 Prints the live schema of an index database: schema_version, every table
 and column, and row counts. Reach for it when you need to know exactly what
 an index DB contains before querying it, or to check its schema_version.
+The index is an internal format: it may change between versions, so do not read the
+file directly; query it with [sql](sql).
 
 ## Running it from the CLI
 
@@ -30,6 +32,8 @@ without a re-parse.
 `ref_receivers(ref_id, receiver_ref_id)` joins a member access to the ref of its receiver: `A.Item.Bar`, Bar to Item, and `F(x).Bar`, Bar to F. A resolve-pass fact from positions the parse stored, same file and line; an indexer `A[i].Bar`, a chain over lines or a space around the dot has no row. Separate from `ref_types` because the refs that need it are the unbound ones, which have no `ref_types` row. Read by `rename`'s proof.
 
 `ref_element_types(ref_id, type_symbol_id, type_qname)` holds the static type of a subscripted receiver: for `A[i].Bar`, the type of `A[i]` on Bar's row, since `A[i]` has no ref. Arrays, `TList` / `TObjectList` / `IList` / `IReadOnlyList` elements and `TDictionary` / `TObjectDictionary` / `IDictionary` values, through aliases, read in the unit that wrote the type. `type_symbol_id` is NULL for a type the project does not declare (`string`). No row: the chain could not type it. Additive, written with `ref_types`, read by `rename`'s proof. A class or record with an `indexed default` property (see `symbols.directives`) types `A[i]` as that property's type; a class whose heritage is one of those lists types it as the list's element (1.47).
+
+`ref_host_bindings(ref_id, host_file_id, symbol_id)` (schema 26, 1.51.1) holds one binding per host for a ref written inside a code include that several units include: `refs.symbol_id` has room for one target, so it stays NULL where the hosts differ and each host's own target is here. `symbol_id` is NULL for a host that gave no certain answer; rows exist only for a ref that is unbound on the ref and that at least one host binds (where the hosts agree, `refs.symbol_id` is the binding of every host). Written by the resolve pass; read by `find-callers` and `usages`. See [[inc-indexing]].
 
 A property's symbols.directives is indexed for an array property (`property Items[I: Integer]: T`) and indexed default for the class's default property; a delegating property keeps implements I1,I2; '' otherwise (extractor 1.47). The signature stays the element type.
 
@@ -76,3 +80,5 @@ drag-lint schema --db C:\Projects\MyApp\_D-RAG\MyApp.sqlite --format json
 
 This would print `MyApp`'s index schema -- version, tables, columns, and row
 counts -- as JSON.
+
+See also [[Index-DB-Schema]]: the table-by-table reference of the index file (schema 27).

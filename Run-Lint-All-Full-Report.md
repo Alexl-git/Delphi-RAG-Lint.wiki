@@ -1,7 +1,7 @@
 # Run Lint All (Full Report)
 
-Runs the full rule catalog (317 rules, 263 on by default across 18 categories,
-110 auto-fixable) against a project's indexed code and reports every surviving
+Runs the full rule catalog (645 rules, 500 on by default across 22 categories,
+161 auto-fixable) against a project's indexed code and reports every surviving
 finding. Reach for it as the overall project health check.
 
 ## Running it from the CLI
@@ -14,7 +14,8 @@ several projects, or when the DB spans more than the project you are
 reviewing. `--quiet` suppresses per-file progress lines written to stderr.
 `--lint-third-party` restores the old unscoped whole-index count instead of
 only the project's own roots. The own roots come from `ownRoots` in
-`<project>\_D-RAG\drag-lint-project.json` (default: the project folder);
+`<project>\_D-RAG\drag-lint-project.json` (default: the project folder, and since 1.54
+every undeclared file that is not third-party, see [v154-own-filter](v154-own-filter));
 `excludeRoots` carves a vendored subfolder out of them, e.g.
 `{ "ownRoots": ["."], "excludeRoots": ["vendor"] }` -- an excluded folder is
 named in the skip block like any third-party root. `--disable id,...` turns off specific rule ids;
@@ -23,6 +24,22 @@ named in the skip block like any third-party root. `--disable id,...` turns off 
 The shared Output/CI flags also apply: `--format sarif`, `--fail-on <level>`,
 `--config <file>`, `--enable id1,id2`, `--profile <name>`, `--baseline <file>`,
 `--write-baseline <file>`.
+
+## Which drag-lint-lint.json a run uses
+
+The first of these that exists:
+
+1. `--config <file>`; then the project setting `lint.config`.
+2. With `--project`: the project folder, then its `_D-RAG`.
+3. The nearest one at or above the `--db` file (each folder, then its `_D-RAG`).
+4. The nearest one at or above the project: the `--project` file, else the project the index was built
+   from (its `project_tag` and indexed `.dpr` / `.dpk`). So a COPY of a project index in a scratch
+   folder keeps the project's rulings (1.53).
+5. The current directory.
+
+When nothing is found for a project index whose project file is not on this machine, one note on stderr
+names the folders looked in; `--quiet` and `--json` / `--format sarif` runs stay silent. The project
+settings file (`_D-RAG\drag-lint-project.json`) follows the indexed project in the same way.
 
 ## Judging a marker on a unit several projects share
 
@@ -49,7 +66,9 @@ the same `--rule`, `--enable`, `--disable`, `--config`, `--platform`,
 
 `--db A --db B` is NOT this: the second `--db` is the library slot.
 
-`--library-db <lib>` names that slot as well: it wins over a second `--db` and the manifest, a file that does not exist refuses (exit 2), and `none` means no library. The type-aware rules read the library for ancestry (`TLabel`, `TStringList`, `TThread`), so without it they stay silent on those types.
+`--library-db <lib>` names that slot as well: it wins over a second `--db` and the manifest, a file that does not exist refuses (exit 2), and `none` means no library. The type-aware rules read the library for ancestry (`TLabel`, `TStringList`, `TThread`). Without it such a type stays unknown: a rule that needs a known type stays silent on it, but a rule that stands down only on a KNOWN non-matching type keeps firing -- `dataset-open-without-close` reports `X.Open` on a receiver whose ancestry it cannot follow. lint-all says so in one stderr line, `drag-lint: warning: no platform library for this run (...)`, in every output mode; `--library-db none` says no library is meant and silences the line. Since 1.70 the run also names the rules that depend on the library, so a 0 from one of them is never read as "none found": the summary suffix ` -- no platform library: N rule(s) not run, M degraded (named in the report)`, a line in the report (`lint-all: note: no platform library: 2 rule(s) NOT RUN: ancestor-not-in-project, opaque-to-analysis; 27 rule(s) DEGRADED ...`; not on the console, where scripts grep finding lines by rule id), and under `--json` a note row `{"rule": "library-rules-not-run", "reason": "no-platform-library", "rules": {"<id>": "not-run" | "degraded"}}`. NOT RUN = the rule exits at once without a library; DEGRADED = it ran, but every type only the library knows was unknown to it (datamodule-form-global: 0 instead of 75 on Loader2025; used-unit-not-resolvable: 295 false findings). `--library-db none` keeps the summary suffix and the report line (the rules still did not run) but writes no JSON row, as it silences the warning; the exit code is unchanged. An engine whose manifest names no library section attaches none -- `settings.studio` (1.70) picks the library Studio for index, not a library index.
+
+Since 2.0 the run says the same way when it withheld checks on shared units. An unused symbol of a unit that other projects list is reported only when none of them uses it, so when one of those indexes is missing or not fresh (for example right after `document --apply` rewrote the unit and only this project was reindexed) the check is withheld. The summary suffix ` -- N check(s) on shared units withheld (named in the report)` counts them, a report line names the rules and the projects, and `--json` gets a note row `{"rule": "shared-unit-checks-withheld", "reason": "sibling-index-not-current", "rules": {"unused-global": "withheld"}, "projects": {"otherapp": 12}}` (project names in lower case). It is not a finding: `--fail-on`, the baseline and the exit code ignore it. Fewer findings beside that row does not mean fixed: reindex the named projects and lint again.
 
 ## Reaching it in the IDE
 drag-lint > Code Quality > Run Lint All (Full Report)...

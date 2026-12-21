@@ -71,7 +71,7 @@ decision. Consequences:
 
 ## Fixture and runner
 
-- Runner: `tests\autotest\run_type_prefix_exception_ancestor.ps1`
+- Runner: `DLTester DLT.T4gs2.TypePrefixExceptionAncestor`
 - Fixture: `tests\lint-project\typeprefix-split`, with two folders, `app` (the
   project) and `lib` (the library), so the cross-store hop is exercised for real.
 - Sections:
@@ -90,6 +90,5 @@ decision. Consequences:
 
 ## Related
 
-- Backlog record: `docs\INBOX-type-name-prefix-exception-ancestry.md` (gitignored; closed in 1.31.4-alpha).
 - Release notes: `CHANGELOG.md`, section v1.31.4-alpha.
 - Caveat on renames: `docs\AI-USAGE.md`, section 4b.

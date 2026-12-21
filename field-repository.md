@@ -1,0 +1,567 @@
+# field-repository
+
+The field repository is the TableTools field registry (`FIB$FIELDS_INFO`,
+`FIB$DATASETS_INFO`, `FIB$ENUMVALUES`, `FIB$ERROR_MESSAGES`) kept in ONE SQLite file
+(`.dlrepo`) instead of tables in the Firebird database. The five tables are `DL_META`,
+`DL_FIELDS_INFO`, `DL_DATASETS_INFO`, `DL_ENUMVALUES` and `DL_ERROR_MESSAGES`.
+**Firebird is not modified**: every verb that reads it only runs SELECTs. The one exception is
+`repo alter-table --apply` ([[repo-alter-table]], 1.54).
+
+## Where the repository lives
+
+One repository per DATABASE: Firebird table names are unique within one database, so
+several projects that use the same database share one repository file.
+
+Path resolution, first match wins:
+
+1. `--repo <file>`.
+2. The `fieldRepository` key of `<project folder>\_D-RAG\drag-lint-project.json`
+   (relative to the project folder), when `--project <project file>` is given:
+   `{ "fieldRepository": "..\\SERVER\\_DL-REPO\\MyApp.dlrepo" }`.
+3. `"fieldRepository"` on the project's section of the manifest `drag-lint.json` (next to its database path).
+4. The default for `--project`: `<project folder>\_DL-REPO\<project base name>.dlrepo`.
+
+`drag-lint resolve-dbs --project <x.dproj>` names the result: `repo: <path>` (or `repo: none`) on stderr, and
+a `"repo"` key in its `--json` object; stdout stays the bare database path. The resolver is one unit,
+`DRagLint.FieldRepo.Locate`.
+
+Neither `--repo` nor `--project`: usage error, exit 1.
+
+The tables of the file, column by column: [[field-repository-schema]].
+
+## The verbs
+
+```
+drag-lint repo init           (--repo <file> | --project <project file>)
+drag-lint repo info           (--repo <file> | --project <project file>) [--json]
+drag-lint repo import-fb      --connection "<Firebird connection string>" (--repo | --project) [--replace]
+drag-lint repo seed-fb        (--connection "<Firebird connection string>" | --ddl <file.sql>[;...]) (--repo | --project) [--apply | --select <id file>] [--json]
+drag-lint repo refresh-schema (--connection "<Firebird connection string>" | --ddl <file.sql>[;...]) (--repo | --project) [--apply | --select <id file>] [--json]
+drag-lint repo backup         (--repo | --project) [--format text|sql|zip] [--output <file>]
+drag-lint repo restore        --in <backup file> (--repo | --project) [--format text|sql|zip] [--replace]
+drag-lint repo gen-memtable   --in <csv file> [--name <Name>] [--output <file>]
+```
+
+| Verb | What it does | Exit |
+|---|---|---|
+| `init` | Creates an empty repository (every table of the current schema) and prints its path. | 0; 1 when the file exists |
+| `info` | Path, schema version, rows per table and the `DL_META` keys; `--json` prints one object (`path`, `schema_version`, `tables`, `meta`). | 0; 1 when the file is missing or not a repository |
+| `import-fb` | For a database that already holds the registry: copies the four `FIB$` tables as they are (the `FIB$VERSION` column is not carried; `ALIGNMENT` -2, "not set", becomes NULL). Creates the repository when missing. A non-empty repository needs `--replace`, which first writes `<repo>.before-import-<yyyymmdd-hhnnss>.txt` (a text backup) and prints its path. Prints `<table>: <n> rows (source <m>)` per table; exit 0 only when every n equals m. | 0; 1 failure; 2 when a source table does not match the repository columns (nothing written) |
+| `seed-fb` | The start for any other database: fills an EMPTY repository from the Firebird schema (`--connection`) or a DDL script (`--ddl`). It prints the change set (all inserts, checked) and writes NOTHING unless `--apply` or `--select <id file>` is given. | 0; 1 (not empty, no or two sources, read error) |
+| `refresh-schema` | The old "Update Fields Info", as a change set (db-to-repo): new tables, fields, domains, constraints and generators are checked inserts, changed schema-derived values are checked updates, rows whose source vanished are UNCHECKED deletes. Hand-kept columns never appear. No flag = dry run; `--apply` writes the checked changes and keeps the vanished rows; `--select <id file>` writes exactly the listed ids (one per line or `all`), which is how a vanished row is deleted. | 0; 1 |
+| `backup` | Writes a backup of the repository. `--format text` (the default) is the diffable text file (`<repo>.txt`), deterministic: the same rows give the same bytes; `sql` is an SQL script of the DDL and one INSERT per row (`<repo>.sql`); `zip` is a zip of a consistent copy of the repository file (`<repo>.zip`). A backup of the DATABASE is `repo backup --connection`. See [[repo-backup-formats]]. | 0; 1 |
+| `restore` | Reads a backup into the repository, creating it when missing; give the `--format` the file was written in (`text` is the default). A malformed or damaged backup prints a message, exits 2 and changes nothing. See [[repo-backup-formats]]. A non-empty repository needs `--replace`. The whole file is validated first; a malformed file prints `line <n>: ...` and changes nothing (a missing repository is not left behind). | 0; 1; 2 malformed backup |
+| `gen-memtable` | Prints (or writes with `--output`) the Pascal source of `Create<Name>Fields`, a procedure that builds the fields of a `TFDMemTable` from a CSV (`FieldName,FieldType,Size,FieldKind,...`). `--name` defaults to `FDMemTable`. | 0; 1; 2 bad CSV |
+
+## gen-orm, update-orm, upgrade-orm-headers, gen-dataservice
+
+Ports of the TableTools ORM / DataService generators, fed by `DL_FIELDS_INFO` (rows with `FIELD_KIND = 1`).
+Every verb prints a dry-run diff (`new` / `changed` / `unchanged` per file, then the hunks) and writes only with
+`--apply` (7-bit ASCII; an existing file is first copied to `<file>.BCKn` unless `--no-backup`).
+
+| Sub-verb | Folders | What it writes |
+|---|---|---|
+| `gen-orm` | `--code-dir` | new `i<T>.PAS` + `u<T>.PAS` per table (`--table T,...`; empty = every table), plus (1.70) the design-time pair `uMicOrmRegister.PAS` + `dclMicOrm.dpk` (below) |
+| `update-orm` | `--code-dir` [`--server-dir`] [`--client-dir`] | ONLY the lines inside the `{$REGION 'DB-RAD <id>'}` regions of the existing units; every other byte, line ends included, is kept. A missing file or a table without `FIELD_KIND = 1` rows is skipped and named. A helper unit the run creates (`uMicStreamFields.PAS`) is named as `add to project: <file>` (2.0): list it in every project that compiles the units |
+| `upgrade-orm-headers` | `--code-dir` [`--fix-callers --db <index>`] | one time (1.54): in the existing `u<T>.PAS`, the generated text AROUND regions 4 / 6 (`if not (Source is T) then inherited else with Source as T do`) becomes `if Source is not T then inherited else`, and the `StreamSize` / `ByteTemp` locals of `Reader` go when nothing uses them; in each `i<T>.PAS` + `u<T>.PAS` pair the generated `AssignI` becomes the overloaded `Assign` (below), both units or neither. Only the exact generated shape is recognised, in any layout; a hand-edited header or pair is listed as `skipped` and left alone, and every remaining call of `AssignI` in the units under `--code-dir` is listed as `file(line)` and, without `--fix-callers` (below), never edited |
+| `gen-dataservice` | `--server-dir` `--client-dir` | new `u<T>_SERVER.PAS` + `u<T>_CLIENT.PAS` and the two DI container units; prints `add to project:` per new file |
+
+`gen-orm` writes FRESH units. When an existing `i<T>.PAS` / `u<T>.PAS` declares a type outside the DB-RAD regions (interface section, `<name> =` at the start of a line) and the generated code names it (a VAR_TYPE), the fresh unit drops that text. Since 1.69 (owner design OQ14: warn, never refuse) the table is still processed and the run prints `warning <file>: WARNING, <names> declared outside the DB-RAD regions ...; run repo update-orm instead`; an `--apply` run exits 0 (a WARNING is not a REFUSED line), the unit is first copied to `<file>.BCKn` unless `--no-backup`, and the summary line counts the warning apart (`N skipped, M warned`). `update-orm` keeps the text outside the regions and is the path for such a unit.
+
+**Design-time registration (2.0).** The ORM units are linked statically into the client and the server (no runtime BPL), so a generated `u<T>.PAS` is a runtime unit and declares no `Register`. With the units `gen-orm` plans one design-time pair into `--code-dir`, rewritten on every run:
+
+* `uMicOrmRegister.PAS` -- the only `Register`: `RegisterComponents('Micronite', [TmcA, TmcB, ...])` over every `Tmc<T>` of the folder once the run is applied (the units already there and this run's, so `--table X` keeps the others registered). The classes share as few lines as `line-too-long` (1020) allows, usually one, and each line carries ONE generator `dl:ok component-palette-icon` review (the palette bitmap is the package's asset), instead of one per table. A unit generated before 2.0 that still declares its own `Register` is contained but not registered a second time.
+* `dclMicOrm.dpk` -- `{$DESIGNONLY}`, `requires rtl, vcl, dbrtl, FireDACCommon, FireDACCommonDriver, FireDAC` (the IDE loads those itself: an implicitly imported FireDAC unit would collide at load), `contains uMicOrmRegister` and every `i<T>` / `u<T>` pair. There is no runtime ORM package to require; the hand-written common units the generated code uses (`MStreams`, `uMicObjectBase`, ...) are imported implicitly (W1033). Add the package to the ORM project group for the palette and a compile check; the client and the server never list `uMicOrmRegister`.
+`gen-dataservice` writes the SERVER DI unit `uDIContainerConfig.PAS` (`RegisterDependenciesServer`: three fixed registrations, then per table one flat generic `GlobalContainer.RegisterType<T>.Implements<I>` line for the data service and one for the data object -- since 1.69, so the DI lint rules (`di-resolve-unregistered`, `di-duplicate-registration`, `di-impl-not-implementing`) check them; 1.66-1.68 used a `RegisterOnce(PTypeInfo, ...)` helper they could not read) and the CLIENT DI unit `uDIContainerConfig_Client.PAS`, whose registrations are a comment for the ViewModel to copy; since 1.69 the CLIENT unit has no uses clause, because its body names no unit (owner ruling 4: a correct uses list). Lint the DI units in a project that CALLS `RegisterDependenciesServer` at start-up, as a typical server does: a project that never calls it gets `di-registration-unreachable` on the entry routine.
+
+`update-orm` pairs region markers by id with a Pascal scan (1.53.1; 1.54 reads `DLFR n` as `DB-RAD n`). A region whose id it does not
+generate (`DB-RAD 99`, `DB-RAD notes`, `DLFR 99`) is hand code (1.55): it is kept byte for byte, whatever its markers look
+like, and the known regions of the unit are still updated. It refuses a whole unit --
+`<file>: REFUSED, the unit is left unchanged: <why>` among the skipped files, the other units go on, and an `--apply` run exits 1
+(1.55; a dry run lists the same lines and exits 0, so the IDE command can still offer Apply) -- when:
+
+* the regions do not nest: an end marker without a start, or a start marker without an end, whatever the id;
+* a start and its end name different ids and either id is one it generates (`DB-RAD 4` closed by `DB-RAD 99`, an
+  unnamed end, or the reverse);
+* a marker of a known region shares its line with code;
+* a known region holds another DB-RAD / DLFR region (an unknown one included: rewriting the outer region would drop it)
+  or a part of a conditional;
+* the text has an unclosed comment or string.
+
+Up to 1.53.0 it read on to the next DB-RAD end whatever its id and emptied a region with an unknown id; 1.53.1-1.54
+refused such a unit. A marker inside a comment or a multi-line string is text.
+
+### Hand-edited regions (1.55)
+
+Every numbered region `update-orm` (and `gen-orm` / `gen-dataservice`) writes carries the hash of its generated body in
+its start marker: `{$REGION 'DB-RAD 4 hash=0123456789abcdef'}` (the unit's spelling -- `DB-RAD`, `DB-RADa`, `DLFR` -- is
+kept; the end marker does not change). A marker without a hash (every unit TableTools or drag-lint 1.54 wrote) is treated
+as unchanged: the region is regenerated and gets its hash on that write, so **the first 1.55 run changes every existing
+ORM unit once** (the start marker lines only, when the bodies are current).
+
+The hash and the comparison of a body with the generated one ignore ALL whitespace (spaces, tabs, line breaks), so any
+YADF or hand formatting keeps the hash valid: a region whose body differs from the generated body only in whitespace is
+unchanged -- kept byte for byte, not listed in the dry run, never `REFUSED` (a legacy marker without a hash gets the
+whitespace-blind hash on the first run).
+
+A region whose body no longer matches the hash of its marker was edited by hand. `update-orm` keeps it byte for byte,
+still updates the other regions of the unit, lists it as
+`<file>: REFUSED region <id>, hand-edited (...); kept -- --overwrite-edited <id> overwrites it` and (with `--apply`) exits 1. To overwrite:
+
+* `--overwrite-edited 4,9` overwrites the hand-edited regions 4 and 9 of every unit of the run; `--overwrite-edited all`
+  every one;
+* with `--apply` and stdin a console, `update-orm` asks per region:
+  `WARNING: <file>: region <id> is hand-edited ...  Overwrite it with the generated code? YES overwrite / NO keep it for now [y/N]`.
+  A pipe, a file or no console (a script, an agent, the IDE menu command) never waits: the region is kept and refused.
+
+### Hand code in a region without a hash (1.66)
+
+A marker without a hash cannot tell a hand edit by its hash, so `update-orm` reads the body line by line. A line is
+generator output when (1) it appears in the generated body under the OrmLegacyForm equivalences (identifier case, `pX`
+parameters, `end; // procedure` tails, autodoc lines, `QRYLoad` / `FQryLoad` field names, `[Inject]` spellings; the
+statement may be wrapped differently), or (2) it is one of the named TableTools line forms of that region
+(`ORM_LEGACY_LINE_FORMS`: `/// Summary here` placeholders, `fX:= X;` in 4, `X:= fX;` in 6, `fX:= Value.X;` in 5,
+`GetZNAME` / `SetZNAME`, the `if STmp <> '' then ...` key check of 8 / 9, `Result:= QRYLoad.RecordCount > 0;`, the
+client key guards and `CL-NEXTID` line). Any other line -- a hand statement, a changed string, a hand comment -- is hand
+code: the region is kept byte for byte (still without a hash) and listed as
+`<file>: REFUSED region <id>, hand code in a region without a hash (<n> line(s) no generator form writes, the first: <line>); kept -- --overwrite-edited <id> overwrites it`.
+`--overwrite-edited` and the console question decide it like a hand-edited region. Before 1.66 such a region was
+overwritten without a word. A column whose type changed or that left the repository also shows up here: review it, then
+`--overwrite-edited`.
+
+A kept region counts as REFUSED for the exit code on purpose: the run left generated code stale, and a script must see
+that. An intact region of an older generation (its hash matches its body) is overwritten as before.
+
+**Assign / AssignTo (1.54).** TableTools wrote `fX:= X` inside `with Source as T do` and `X:= fX` inside
+`with Dest as T do`: both copy the other object onto itself, so nothing was ever copied. Regions 4 / 6 now name
+both objects (`var LSource:= TmcT(Source); Self.fX:= LSource.X;`), which is right inside the old `with` header and
+without it. A list or stream the generator creates and frees itself (regions 14 / 15: `TStringList`, the stream type) is
+copied by content into the receiver's own object (nil source empties it, nil destination or `Source = Self` is skipped); a
+class column it does not own (`TPicture`) is copied by reference. `Assign(const Value: Imc<T>)` (formerly `AssignI`) follows the same rule (an aliased list is
+skipped, a nil `Value` raises as before); a stream source keeps its Position and the copy ends at Position 0. Only the
+property setters still share an object. Order for existing
+units: `update-orm`, build, then `upgrade-orm-headers`; commit both. `update-orm` on a unit that has not been upgraded yet
+still compiles: it only rewrites the regions, and the regions are valid under the old headers and under `AssignI`. A table with a column named `SOURCE` / `DEST`
+needs `upgrade-orm-headers` first (`update-orm` skips such a unit and says so).
+
+**AssignI is now an overload of Assign (1.54).** `i<T>.PAS` declares `procedure Assign(const IValue: Imc<T>);` and
+`u<T>.PAS` declares `procedure Assign(Source: TPersistent); overload; override;` and (in a `public` section: only one
+overload of a set can be published, E2266) `procedure Assign(const Value: Imc<T>); reintroduce; overload;`. The body
+of the second one is region 5, unchanged. `A.Assign(B)` picks the version by the static type of `B`: an object copies
+with the class overload (region 4), an interface with region 5; `P.Assign(B)` through a `TPersistent` reference
+reaches the class overload by virtual dispatch. An unrelated class raises `EConvertError`. `nil`: the literal
+`Assign(nil)` and a nil `TPersistent` variable go to the class overload and raise `EConvertError` (as
+`TPersistent.Assign(nil)`); a nil interface variable reaches region 5 and raises `EAccessViolation` (as `AssignI(nil)`).
+
+> **The class overload must not use `Supports(Source, Imc<T>, I)`.** `TMicObjectBase` (`COMMON\uMicObjectBase.pas`)
+> counts references from 0 and frees the object when `_Release` brings the count back to 0. A temporary interface
+> obtained from an object held only by an object reference would go 0 -> 1 -> 0 and destroy it. The generated class
+> overload therefore keeps `Source is Tmc<T>` and the class copy. The same hazard remains for an object passed to an
+> `Imc<T>` parameter of an INTERFACE receiver (`I.Assign(Obj)`, the only overload an interface has): hold the object by
+> an interface too, or give it a component owner.
+
+`upgrade-orm-headers` converts the exact generated shape: the `i` declaration, the `u` declaration (it adds
+`overload` to the `Assign(Source)` declaration and puts the new declaration into a `public` section) and the
+implementation header. The `i` and `u` unit of a table are converted as a pair or not at all (half of it does not
+compile); a pair with a hand-edited side stays and is listed. Comment lines (`//`, `///`) are not code, so the
+autodoc blocks that name `AssignI` do not matter, but their `cref` / `seealso` text keeps the old name until the next
+autodoc run. Calls of `AssignI` in hand code are listed as `file(line)` and are yours to change to `Assign`.
+
+### --fix-callers (1.66)
+
+`repo upgrade-orm-headers --code-dir <folder> --fix-callers --db <index>` also rewrites the CALLS: every call of
+`AssignI` that the index resolves onto the `Tmc<T>` / `Imc<T>` of a pair that ends converted (receiver type, or the
+`AssignI` it calls: `query find-callers --name AssignI --receiver-type`) becomes `Assign`, in any file of the indexed
+project (SERVER, CLIENT), not only under `--code-dir`. Only the letter `I` goes; every other byte stays. Left alone:
+a call on another class that happens to have an `AssignI`, a call on a table that is not converted (not in
+`--table`, or its pair is hand-edited), and a call whose receiver type the index does not know (counted in one
+`skipped --fix-callers: ...` line). The dry run lists each rewrite under its file as `caller L:C AssignI -> Assign (TmcT)`
+(`--json`: `caller_fixes`); calls still left are listed as before.
+
+Index the calling project BEFORE the upgrade (after it the calls no longer resolve). Each site is checked against the file:
+when a file no longer reads `AssignI(` where the index has the call, no call in that file is rewritten and each site is
+listed as stale (reindex and run again). A site that already reads `Assign(` counts as done, so a second run writes
+nothing. `--fix-callers` without `--db` (or on another sub-verb) exits 1. On the test fixture the rewritten units compile and run; the same upgrade without `--fix-callers` does
+not compile.
+Measured on a copy of a production `COMMON\OBJECTS` folder (132 repository tables): 264 units (132 pairs) converted; the three calls of `AssignI` in one hand-written unit are listed;
+8 notes are the unrelated `Reader` ones; a second run writes nothing.
+
+Other 1.54 changes of the generated text: a placeholder summary (`Summary here`) becomes `DOCUMENTATION`, or a text
+built from the row (`Column CAUSLIST.NAME ("Cause").`), and `Remarks here` is dropped; a column `NAME` gets
+`GetNAME` / `SetNAME` (`reintroduce`) instead of `GetZNAME` / `SetZNAME`, so regenerate the `i` and `u` units
+together; region 11 declares its own local; a new unit's `uses` lists exactly what its text needs (a column type
+added later may need its unit added by hand: the compiler names it). The text needs Delphi 13 (`is not`; inline
+`var` alone needs 10.3).
+
+### Binary stream: BinWrite / BinRead (regions 18 / 19, 1.66)
+
+Every `u<T>.PAS` gets the two overrides the binary object format calls (`TMicObjectBase.WriteTo` / `ReadFrom` with
+`msfBinary`): region 18 declares `BinWrite(AWriter: TMicBinaryWriter)` and `BinRead(AReader: TMicBinaryReader)` in the
+protected section, region 19 implements them. `BinWrite` makes one `TMicBinaryWriter` call per column in the order of
+region 1 (by name); `BinRead` is its mirror: strings, byte arrays, lists, streams and pictures pass the column name
+(the reader names it in its error), lists / streams / pictures are filled in place, `TDate` / `TTime` / `TDateTime`
+travel as a `Double`. An enumeration is ONE byte (`AWriter.Write(fX.ToByte)` / `TX.FromByte(AReader.ReadByte)`),
+whatever its `FIELD_AS_TYPE`. No locals, no RTTI, no MStreams, no logging. The unit names
+`uMicBinaryStream` (`COMMON`).
+
+`update-orm` inserts the pair into a unit that predates it: region 18 behind region 16 (else behind the `AssignTo`
+declaration), region 19 behind region 17 (else behind the end of `Initialize`), and `, uMicBinaryStream` behind the last
+unit of the interface uses clause. A class that declares `BinWrite` / `BinRead` itself (a hand-written
+prototype), a missing anchor or a uses clause with a compiler directive or a path gets nothing (a comment there,
+such as `, //OldTypes,`, does not count); the run
+lists `skipped <file>: regions 18 / 19 not inserted: <why>` (not a REFUSED, the exit code is unchanged).
+Field order is wire format: a column added, removed or renamed changes it -- deploy SERVER and CLIENT together.
+
+### Round-trip tests: `repo gen-orm-tests` (1.66)
+
+`drag-lint repo gen-orm-tests --repo <r> --tests-dir <folder> [--table A,B] [--apply] [--no-backup]` writes one DUnitX
+unit per table, `Test.BinRoundTrip.<T>.pas`, for the test project to list (the run prints `add to project: <file>`).
+Dry run unless `--apply`, like `gen-orm`; an unchanged unit is not written. Each unit fills every stored column of
+`Tmc<T>` (each column with a value of its own, characters above 127 in strings and lists), sends the object through
+`BinWrite` and `BinRead` (regions 18 / 19) and compares the two objects column by column; `FirstDiff` names the first
+column that differs, in `BinWrite` order. Four tests per table: `FilledRoundTrip` (equal, whole stream read),
+`DefaultsOverwriteFilled` (an object at its `Initialize` defaults read over a filled one), `TruncatedStreamRaises` (one
+byte short raises) and `FirstDiffNamesEachColumn` (the control: each column changed on its own is the one `FirstDiff`
+names, so the comparison cannot pass vacuously). A table without a stored column gets `NoStoredColumnStreamsNothing`.
+A picture is compared by the bytes `TPicture.SaveToStream` gives (what the writer sends); a timestamp field by field.
+The test reaches the protected `BinWrite` / `BinRead` through a class of its own, so it also runs against a hand-written
+`BinWrite` / `BinRead`. A table with a column whose type has no Binary form gets no unit: the run lists
+`skipped <file>: column <C> has no Binary form (VAR_TYPE <V>); ...` (its `u<T>` does not compile either).
+The unit names `uMicBinaryStream`, `u<T>` and, for an enumeration, `MSCTYPES`. An enumeration is filled with `High` and
+changed to `Low` by the control, so a one-value enumeration fails `FirstDiffNamesEachColumn`.
+Since 1.66 regions 10 / 11 write and read a `TDate` / `TTime` column through `TDateTime(fX)`: without the cast
+`WriteB(fX)` is ambiguous between the `Double` and `TDateTime` overloads of MStreams (E2251) and `Read(fX)` matches none
+(E2250).
+1.67: the object fixture `TOrmObject<T>Tests` (MStreams / Component round trip, Assign and the interface Assign as a deep
+copy, Initialize) and `Test.ServerLoad.<T>.pas` (SERVER Load miss / NULL). The SERVER tests need a unit `uOrmTestDb` in the test
+project: `OrmTestThreadStorage: IThreadStorage` (a TEST database: the tests save, update and delete one row per table) and
+`OrmTestLog: IABZLoggingSys`. `NullSurvivesLoadSave` is in DUnitX category `OrmNull` while owner decision H6 (NULL semantics) is
+open; `--exclude:OrmNull` leaves those tests out of a run. Known findings the tests report on today's code: the Component round
+trip loses TBcd / TBytes / TSQLTimeStamp / stream columns that no DefineProperties carries (M2), and the MStreams string
+format drops every character above U+00FF (`MStreams.WriteB(string)` goes through RawByteString).
+
+`--save-form legacy|current` picks how region 9 (Save) binds its parameters. `legacy` (the default) is the form
+existing generated units carry (TableTools before 2026-05-19): the `FIELD_AS_TYPE` accessor (`.AsString`, `.AsInteger`, ...),
+`.AsString` for a `TStringList`, `.AsByte` for an enum, a timestamp without a NULL guard. `current` is TableTools
+2026-05-19: `.Value`, `.AsWideMemo` (FB-338), `Set1Byte` for an enum, `Clear` when the timestamp `Year = 0`.
+
+Golden (release gate): `tests\autotest\run_fieldrepo_ormgen_golden.ps1 -RequireForm -RepoFile <dev.dlrepo>` runs
+`update-orm` over a COPY of a production code base: 521 of 528 units come out the same ignoring blanks and case, 260 of them only
+after the 1.54 changes above are turned back (`@region` lines of the drift file), and nothing outside the regions moves; the 7 others are listed with their reason in `tests\fieldrepo\ormgen-golden-known-drift.txt`
+(schema drift, a hand-ported unit, a hand-edited region). Byte parity is not the gate: the existing units were
+re-formatted after TableTools wrote them.
+
+IDE: **drag-lint > Field Repository > Generate / Update ORM Source...** (pick the `i/u` folder; table names =
+`gen-orm`, empty = `update-orm`, optionally with the `_SERVER` / `_CLIENT` folders) and **Generate DataService
+Units...** run the dry run, show its summary and write after **Yes**. **Param Array Assistant...** runs
+`gen-param-array --plan` on the unit in the active editor (optionally with `--prepare-queries`) and, after
+**Yes**, `--apply --project` through the compile gate.
+
+## gen-param-array
+
+`drag-lint repo gen-param-array` ports the TableTools FireDAC Param Array assistant: it reads a unit's
+text DFM (the table's fields, the parameterised `TFDQuery`'s params with their types), matches params to
+fields by name and type, and produces the Array-DML loop (`Params.ArraySize`, one `Params[parX].AsY[I] :=
+tblZ...AsW` line per pair, `Execute(I)` every `STEPSIZE` rows). It needs no repository.
+
+| Call | What it does |
+|---|---|
+| `--in <unit.pas> [--dfm <file>]` | one unit; the DFM is `<unit>.dfm` beside it unless `--dfm` names it |
+| `--project <X.dproj> --all [--only a,b]` | every `u*` unit of the project (the exclusion list: `uFolderCheck`, `uCOMPGRP`, `uTestHelper`) |
+| no mode flag | prints the block (what the IDE assistant put on the clipboard) |
+| `--plan` | prints the unified diff per unit, writes nothing |
+| `--apply --project <X.dproj>` | inserts the block as a braced comment before the final `end.`, through ONE compile gate for the whole run (baseline build, all-or-nothing write under `.BCK<n>`, after build, rollback); a compile error retries once without the units dcc names |
+| `--query <Name>` / `--table <Name>` | pick the components by name; the default is the LAST parameterised query and the LAST table. A named component that is absent is exit 1, never a fallback |
+| `--step-size <n>` / `--progress-form <Form>` | `STEPSIZE` (default 20000); the loader-form progress lines of the original (default none) |
+| `--json` | `{mode, units:[{unit, status, query, table, matched, type_mismatch, missing_params, missing_fields, plan?, block?, error?}], gate?:{applied, refusal, detail, rolled_back}}` |
+
+Status words: `applied`, the plan-only word (a unit that would be written; see `--json`), `refused-by-gate`, `no-insert-point`, `no-block`, `excluded`,
+`binary-dfm`, `missing-dfm`; a binary or missing DFM is reported per unit, never skipped silently.
+Exit 0 = every processed unit is ready to write or written; 1 = a unit refused, no block (single unit), or the gate
+rolled back; 2 = bad flags, a write failure, or a baseline that does not build.
+
+The block is a fragment, not code: a column that does not match leaves a marker line (`##### TYPE
+MISMATCH #####`, `// MISSING PARAMS`, `#### MISSING FIELDS ####`) for a human to finish. In 1.52 it is
+therefore inserted as a comment, so the compile gate proves "the unit still builds" (and a block holding
+`}` is refused before any build); live insertion at a `// dl:param-array` marker follows in 1.52.1.
+The comparison with an existing hand-written loader is a report of assignment
+triples, not text equality.
+
+## Text backup
+
+`repo backup` writes 7-bit ASCII with CRLF line ends and no BOM: fixed table order, rows in
+key order, NULL columns left out, one `#end <table> <count>` trailer per table.
+`restore(backup(F))` is byte for byte `F`, so the text file is the committed, reviewable form
+of the repository; the binary `.dlrepo` is not committed.
+
+## Connection strings
+
+`--connection` is a FireDAC list separated by `;`, for example
+`"Database=host:D:\data\sample.fdb;User=SYSDBA;Password=...;DriverID=FB"`. `DriverID=FB` and
+`CharacterSet=UTF8` are added when missing. The password is never printed or stored; the
+repository keeps only the `Database` value (`source_database`).
+
+(1.53) A connection string that names `OpenMode`, `CreateDatabase`, `DropDatabase`, `ConnectionDef` or `ConnectionDefName` is refused (import-fb, seed-fb, refresh-schema, fb-snapshot): `DropDatabase=Yes` used to delete the database. `refresh-schema --json` writes exactly one JSON document to stdout; a `--select` id that is not in the change set exits 2.
+
+## Field kinds, schema versions and `repo migrate` / `repo check` (1.53, 1.54, 1.55)
+
+A repository created by 1.60 is **schema 6** (grid column caption, width, event names and view class, unbound column entries); a 1.56 file (schema 5) and a 1.55 file (schema 4) still open, as does a 1.52 file (schema 1), a 1.53 file (schema 2) and a 1.54 file (schema 3) still open
+and are handled as their own schema until you run `repo migrate`. Nothing is dropped or renamed.
+
+| Schema | Adds |
+|---|---|
+| 2 (1.53) | `DL_FIELDS_INFO.CALC_BODY`, `DOMAIN_NAME`, `CHAR_LENGTH`; `DL_LAYOUT_EVENTS`, `DL_EXCEPTIONS` and the four schema-fact tables |
+| 3 (1.54) | the six event columns of `DL_FIELDS_INFO` (last, in this order): `ONGETTEXT_BODY`, `ONSETTEXT_BODY`, `ONVALIDATE_BODY`, `ONCHANGE_BODY`, `GRID_DISPLAYTEXT_BODY`, `GRID_DRAWCELL_BODY`; `DL_GRID_COLUMNS` |
+| 4 (1.55) | `DL_RELATIONS`, `DL_RELATION_COLUMNS`, `DL_FIELD_INPUTS` (cross-table fields, below); no column and no row changes |
+| 5 (1.56) | `DL_GRID_COLUMNS.PROPERTIES_CLASS_NAME` (Str(128), the column's `PropertiesClassName`), `DL_GRID_COLUMNS.PROPERTIES` (text, the column's `Properties.*` lines), `DL_FIELDS_INFO.NOTES` (text, free text per field; lineage block written from 1.57), `DL_FIELDS_INFO.DERIVED_KIND` (Str(10): `direct`, `aggregate`, `unknown`; NULL = not derived) |
+
+`read-dfm` and `gen-handlers` need schema 4 (1.55: read-dfm writes `DL_FIELD_INPUTS` / `DL_RELATIONS` rows); the other verbs work on every schema.
+
+### Field kinds
+
+`DL_FIELDS_INFO.FIELD_KIND` says what a row is (NULL reads as data):
+
+| Code | Kind | Meaning |
+|---|---|---|
+| NULL / 1 | data | a real table column |
+| 2 | calc | calculated; the Pascal body is in `CALC_BODY` |
+| 3 | lookup | `SOURCEKEY` = key field(s) here, `DESTTABLE` = lookup table, `DESTKEY` = its key (empty = its primary key), `DESTVALUE` = result field |
+| 4 | internal-calc | stored like calc |
+| 5 | aggregate | the expression is in `CALC_BODY` |
+| 10 | graphical | no data field: a grid column drawn by events |
+
+`ISCALCULATED` must equal "kind is 2 or 4" and `ISLOOKUP` must equal "kind is 3". A calc body names
+other fields of the same table with `{{FIELD}}` macros. A macro is the field COMPONENT of the dataset and the body writes the
+member (1.54): `{{TOTAL}}.AsFloat := {{QTY}}.AsInteger * {{PRICE}}.AsFloat;` (`{{ALIAS.FIELD}}` is an error unless the field declares the alias, schema 4 below; there
+are no escapes). A body without members (`{{TOTAL}} := {{QTY}}`, the 1.53 text) still parses but generates no code that
+compiles: read it again from the form. The dependencies of a calc field are every macro except its own assignment
+target (`{{TOTAL}}.AsFloat :=`, `{{TOTAL}}.Clear`) and reads of the field behind such a statement; an internal-calc field may
+read itself.
+
+The per-dataset field selection is NOT stored in the repository: the persistent fields on the dataset
+(the DFM) are the selection.
+
+### Event code and grid columns (1.54)
+
+One column of the field row per event: `ONGETTEXT_BODY`, `ONSETTEXT_BODY`, `ONVALIDATE_BODY`, `ONCHANGE_BODY` for the TField
+events, `GRID_DISPLAYTEXT_BODY` (OnGetDisplayText) and `GRID_DRAWCELL_BODY` (OnCustomDrawCell) for the column events of the common
+`TcxGridDBTableView`. `DL_LAYOUT_EVENTS` (`TABLE_NAME`, `FIELD_NAME`, `LAYOUT_TYPE`, `EVENT_NAME`, code in `EVENT_CODE`) holds only
+view-level events (`FIELD_NAME = ''`) and the events of other layout types. The layout type `Field` of 1.54 development builds
+is gone: `repo migrate` moves its rows, `repo check` reports one that is left.
+
+`DL_GRID_COLUMNS`: one row per form + grid view + column (`FORM_NAME`, `VIEW_NAME`, `COLUMN_NAME` = the component names, the
+primary key) with `TABLE_NAME`, `FIELD_NAME` (NULL for an unbound column; `TABLE_NAME` alone NULL when the dataset has no table)
+and the 0-based `COLUMN_INDEX`. `repo read-dfm` writes it. Two columns of one field are two rows.
+
+`ALIGNMENT` is NULL (the default of the field type) or 0 left, 1 right, 2 center. The TableTools value -2 becomes NULL in
+`import-fb` and `repo migrate`; new rows have NULL.
+
+### `repo migrate`
+
+```
+drag-lint repo migrate (--repo <file> | --project <project file>) [--apply]
+```
+
+Without `--apply` it prints the plan and changes no byte: `v4 -> v5: add DL_FIELDS_INFO.NOTES, DERIVED_KIND, add DL_GRID_COLUMNS.PROPERTIES_CLASS_NAME, PROPERTIES, ALIGNMENT -2 to NULL in N rows, user_version 5` (one `add` per table that gets columns; `create ...` only when a table is new; from schema 3 also `create DL_RELATIONS, DL_RELATION_COLUMNS, DL_FIELD_INPUTS`); from schema 2 also `add DL_FIELDS_INFO.ONGETTEXT_BODY, ...`, `DL_GRID_COLUMNS`,
+`move N Field events into columns`; from schema 1 also the columns and tables of schema 2 and `FIELD_KIND 2 for N ISCALCULATED
+rows` (kind NULL or 1). With `--apply` it first writes
+`<repo>.before-migrate-<yyyymmdd-hhnnss>.txt` (the text backup in the old schema), then runs one transaction. A schema-12
+file prints `already at schema 12` (exit 0). To schema 12 (2.0) the plan has `widen DL_FIELDS_INFO.DESTTABLE 35 to 68`: the
+rows go into a new table of the same name. A `Field` event whose field has no row, or that has no column, stays where it is.
+
+### `repo check`
+
+```
+drag-lint repo check (--repo <file> | --project <project file>) [--json]
+```
+
+Read-only. Reports kind/flag mismatches, lookup wiring that is incomplete or points at an unknown table
+or field (a `DESTKEY` that is not the lookup table's primary key is a warning), calc macros that name an
+unknown field, calc dependency cycles (named once, `A -> B -> A`; a read of the own field counts unless every path before it has written the field), event code (columns and layout events) whose macros are
+malformed or name an unknown field, layout-event rows for an unknown field; as warnings an `ALIGNMENT` outside NULL / 0 / 1 / 2 and
+a grid column that names a field without a row. On schema 4 also the cross-table rules (below). Exit 0 when clean, 1 when there are findings. A NOTE (2.0: `lookup-origin-unknown`, see [lookup caches](repo-lookup-caches.md)) is no finding.
+
+### Cross-table fields (1.55, schema 4)
+
+A field belongs to its own table, also when its code reads other tables: `ORDER_LINES.LINE_TEXT` reads
+`CUSTOMERS.DISCOUNT` two steps up. Its body names such an input `{{ALIAS.FIELD}}`, and `DL_FIELD_INPUTS` declares the alias:
+
+| Table | Key | Holds |
+|---|---|---|
+| `DL_RELATIONS` | `RELATION_NAME` | one N:1 step: `CHILD_TABLE`, `PARENT_TABLE`, `SOURCE` (`FK` / `FORM` / `HAND`), `CONSTRAINT_NAME` (for FK), `PARENT_KEY` (the PK / UNIQUE constraint that makes the parent row ONE row), `IS_DEFAULT` (the stored answer when several paths exist) |
+| `DL_RELATION_COLUMNS` | `RELATION_NAME`, `POSITION` | `CHILD_COLUMN` = `PARENT_COLUMN` pairs |
+| `DL_FIELD_INPUTS` | `TABLE_NAME`, `FIELD_NAME`, `BINDING`, `ALIAS` | `PATH` (relation names, `>`-separated, from the home table), `TARGET_TABLE`; `BINDING` '' = the default, `FORM.DATASET` = an override with the same aliases |
+
+```pascal
+{{LINE_TEXT}}.AsString := FloatToStr({{AMOUNT}}.AsFloat) + IntToStr({{CUST.DISCOUNT}}.AsInteger);
+```
+
+with `ORDER_LINES | LINE_TEXT | '' | CUST | FK_ORDER_LINES_ORDER>FK_ORDERS_CUSTOMER | CUSTOMERS`. Selecting the field brings its inputs,
+transitively: a parent's calc field brings its own inputs with the paths joined. 1.55 stores and checks these rows,
+finds the paths (`repo paths`, below) and reads them from forms: `repo read-dfm` places a join calc field over
+several tables in its child end and writes its inputs and the FK / FORM relations they use (see
+[Read a form into the field repository](repo-read-dfm)). `repo gen-handlers` and `repo write-dfm` refuse a body with
+`{{ALIAS.FIELD}}` as BLOCKED (`the code reads fields of other tables (...)`) until the SQL that brings those inputs is
+composed.
+
+`repo check` on schema 4: `input-alias-undeclared`, `input-unknown-field` (the target table has no such field),
+`input-no-field-row`, `input-path-broken` (an unknown relation, or a step that does not start where the last ended),
+`input-target-mismatch`, `binding-no-default`, `binding-alias-set`, `relation-source-invalid`, `relation-no-columns`,
+`relation-two-defaults`, `relation-key-not-unique`, `relation-fk-missing`, `relation-fk-mismatch`, and as warnings
+`relation-key-unknown` / `relation-fk-gone` (the schema facts do not hold the constraint: run `repo refresh-schema`).
+A calc cycle through aliases is named with full names: `calc dependency cycle across tables: ORDER_LINES.LINE_TEXT -> CUSTOMERS.LABEL -> ORDER_LINES.LINE_TEXT`.
+
+#### `repo paths` (1.55)
+
+```
+drag-lint repo paths (--from <table> --to <table> | --stats) [--depth <n>] (--repo <file> | --project <project file>) [--json]
+```
+
+Read-only. The relation graph has one edge child -> parent per relation whose parent side is a key: every FK of the
+schema facts whose referenced constraint is a PK / UNIQUE, plus the `DL_RELATIONS` rows of SOURCE `FORM` / `HAND` whose
+`PARENT_KEY` is a PK / UNIQUE of the parent on exactly the parent columns. A `DL_RELATIONS` row of SOURCE `FK` gives
+its FK edge the role name and the `IS_DEFAULT` flag. A relation onto a parent with no key is never an edge (the rows
+would multiply). `repo paths` lists every simple path up from `--from` to `--to` of at most `--depth` steps (default
+3), shortest first, each with its default input alias (`CUSTOMERS`, then `CUSTOMERS_2`, ...), and the rule that chooses:
+
+| choice | when |
+|---|---|
+| `default` | the only path whose steps are all `IS_DEFAULT` (or whose steps no default role overrides) |
+| `single` | exactly one path |
+| `ambiguous` | several paths: the dialog asks once and stores the answer as `IS_DEFAULT` of each step; never chosen by data |
+| `none` | no path within the depth (exit 1) |
+
+(The stored binding of a field and the form's own joins come first: `repo read-dfm` applies those, see [Read a form into the field repository](repo-read-dfm).)
+
+```
+repo paths ORDER_LINES -> CUSTOMERS (depth 3): 2 path(s)
+  1 CUSTOMERS: ORDER_LINES -(FK_ORDER_LINES_ORDER FK ORDER_ID=ID)-> ORDERS -(FK_ORDERS_CUSTOMER FK CUSTOMER_ID=ID)-> CUSTOMERS
+  2 CUSTOMERS_2: ORDER_LINES -(FK_ORDER_LINES_SHIPMENT FK SHIPMENT_ID=ID)-> SHIPMENTS -(FK_SHIPMENTS_ADDRESS FK ADDRESS_ID=ID)-> ADDRESSES -(FK_ADDRESSES_CUSTOMER FK CUSTOMER_ID=ID)-> CUSTOMERS
+choice: ambiguous (several paths: asked once in the dialog, the answer is stored as IS_DEFAULT of each step)
+```
+
+`--stats` counts, over every table, the ordered pairs with at least one path and with more than one, at depth 1..n.
+On a production schema copy (297 FKs): 274 / 1,089 / 1,653 pairs at 1 / 2 / 3 steps, 10 / 332 / 1,165 of them with
+more than one path (a two-column key is one edge). `--json` prints one object: `paths[]` with `alias`, `path`,
+`steps[]` (`relation`, `child`, `parent`, `source`, `parent_key`, `columns`, `default`), `choice` and `chosen`
+(1-based, 0 = none); with `--stats`, `tables`, `relations`, `not_edges` and `depths[]`.
+
+### Text backup versions
+
+A schema-6 repository writes `#DLREPO 6`; a schema-5 file still writes `#DLREPO 5`; a schema-4 file still writes `#DLREPO 4` (`DL_FIELD_INPUTS` last); a schema-3 file writes `#DLREPO 3`, a schema-2 file `#DLREPO 2` and a schema-1 file
+`#DLREPO 1`, byte for byte as before. Restoring an older backup into a newer repository is accepted (new tables empty, new
+columns NULL); its rows get the row changes up to the TARGET file's schema of `repo migrate` (FIELD_KIND 2, `ALIGNMENT` -2 to NULL,
+`Field` events into the event columns) in the same transaction, so the result is the migrated file; restoring a newer backup into an older file is refused with exit 2 ("migrate first"); restoring into a missing file creates
+the file at the backup's own version. A `#DLREPO 4` backup restores into a schema-6 file (the new cells NULL); `#DLREPO 6` into an older file is refused.
+
+### Lint exceptions
+
+`DL_EXCEPTIONS` (rule id or `*`, dataset, table, field, property, reason) lets the schema lint accept a
+known deviation; a finding is silenced when every non-empty key column of some row matches it.
+
+## Generated registry unit (`repo gen-const`, `repo check-const`, 1.53)
+
+`repo gen-const` is the read-only replacement for the `FIB$` tables at run time: it turns the repository
+into ONE Pascal unit that the SERVER and the CLIENT both use, so neither needs the registry tables in
+Firebird.
+
+```
+drag-lint repo gen-const (--repo <file> | --project <project file>) [--unit uFieldRegistry] --output <file.pas>
+                         [--table DL_X,...] [--datamodule <Name>] [--dry-run]
+drag-lint repo check-const (--repo <file> | --project <project file>) --unit-file <file.pas>
+```
+
+* **Where it writes.** Only to `--output`; there is no default path. The shared folder (for example
+  `MyApp\COMMON`) is your choice at the first generation; the output folder must already exist.
+* **Tables.** By default `DL_FIELDS_INFO`, `DL_DATASETS_INFO`, `DL_ENUMVALUES`, `DL_ERROR_MESSAGES`. `--table`
+  takes a comma list of these (case-insensitive). `DL_META`, `DL_EXCEPTIONS`, `DL_LAYOUT_EVENTS`, `DL_GRID_COLUMNS` and the schema
+  tables (`DL_DOMAINS`, `DL_CONSTRAINTS`, `DL_CONSTRAINT_COLUMNS`, `DL_GENERATORS`) are never generated; an
+  unknown or refused name exits 2, as does a `--unit` that is not an identifier or a missing `--output`.
+  It works on every schema (`CALC_BODY` appears in the schema 2 record, the event columns in the schema 3 record). A
+  migration to schema 3 adds columns to `DL_FIELDS_INFO`, so its hash changes: `check-const` says STALE until the unit is
+  generated again.
+* **Constant arrays (always).** Per table a record `T<TABLE>Row`, `<TABLE>_ROW_COUNT` and
+  `<TABLE>_ROWS: array[0..N-1] of T<TABLE>Row` in primary-key order (an empty table gets only the count
+  `= 0`: Delphi has no empty constant array). A column that holds a NULL somewhere gets a companion field
+  `<Col>IsNull`, set to `True` on those rows. `<TABLE>_FIB_NAME` names the Firebird table it replaces.
+  Text is written as 7-bit ASCII literals (`''` for an apostrophe, `#nnn` for control and non-ASCII
+  characters, `#13#10` for a line break) in pieces of at most 200 characters joined by `+`, so no line passes
+  250 characters.
+* **Pre-filled data module (`--datamodule <Name>`).** Writes, INSTEAD of the constant unit, a data module unit and
+  its text `.dfm` (class `T<Name>`, one `TFDMemTable` per table named `mt` + the table in PascalCase, for example
+  `mtDlFieldsInfo`). The rows are the FireDAC binary `Content` of the form, so `TdmFieldRegistry.Create(nil)` gives open,
+  filled, read-only tables under the `FIB$` names, types and sizes (`VARCHAR(n)` as `ftWideString` n, `BOOLEAN` as
+  `ftBoolean`, text as `ftWideMemo`; NULL stays NULL), with no fill code. Run the verb twice to have both units. The
+  unit name is the `--output` base name (`--unit` may only repeat it: the form is found by that name). No global
+  variable is declared: the reader creates the module. `FireDAC.Stan.StorageBin` is in its uses clause.
+* **Never edit the generated files.** The repository is the master. If a later Delphi reads the FireDAC stream
+  differently, generate again.
+* **Repository mark.** Both kinds of unit carry, in the header comment, a SHA-256 per table over its columns and its
+  canonical `repo backup` text, one hash over all of them, and that hash again as the constant `REPO_CONTENT_HASH`
+  (in the data module a constant of the class). It depends on the content only: not on the file time, `DL_META` or a
+  table that is not generated. The data module's header also carries the hash of its `.dfm` (line ends do not count).
+* **`repo check-const`** compares those marks with the repository: exit 0 `current`; 1 `STALE`, one line per changed
+  table (or the missing / edited form); 2 when it cannot tell (no repository, no unit file, a file without a mark).
+  It writes nothing. As a pre-build step of the project that uses the units (Project Options > Building > Build
+  Events > Pre-build events, with "Cancel on error"; one line per unit, the path to your `drag-lint.exe` in front):
+
+  ```
+  drag-lint.exe repo check-const --project "$(PROJECTPATH)" --unit-file "..\COMMON\DL-REPO\uFieldRegistry.pas"
+  drag-lint.exe repo check-const --project "$(PROJECTPATH)" --unit-file "..\COMMON\DL-REPO\uFieldRegistryDm.pas"
+  ```
+
+  A build then stops until the units are generated again; a stale unit never reaches the exe unseen.
+* **Why preloaded.** Measured 2026-11-22 on 2,229 registry rows, Release, 30 fresh processes each, median time from
+  nothing to the first row readable: constants plus generated fill code 31.7 ms (Win32) / 35.9 ms (Win64),
+  hand-tuned fill code 21.8 / 23.9 ms, pre-filled data module 12.7 / 12.3 ms, a lookup in the constant array alone
+  0.3 / 0.4 ms. Use the arrays where a dataset is not needed, the data module where it is. The fill procedures an
+  early 1.53 build offered (`--memtable`) are gone.
+* **Deterministic.** The same repository gives the same bytes (7-bit ASCII, CRLF), the form included (two
+  uninitialised padding bytes in FireDAC's stream header are set to zero).
+* `--dry-run` prints the row count per table and writes nothing.
+
+Proof: the DLTester twin `DLT.T4e3.Constgen` (`tests\dltester\areas\t4e3`) restores the golden fixtures into temp repositories, generates
+both units, compiles a probe program against them with `dcc32` and `dcc64`, creates the data module and requires the
+dump of its tables to equal `repo backup` of the four tables; it then changes one row and requires `check-const` to
+exit 1 naming exactly that table.
+
+## Schema facts in the repository (1.53)
+
+The repository, not the project index, holds what the database says about itself: `DL_DOMAINS`,
+`DL_CONSTRAINTS` (PK / UNIQUE / FK with rules), `DL_CONSTRAINT_COLUMNS` (ordered key columns) and
+`DL_GENERATORS`, plus `DL_FIELDS_INFO.DOMAIN_NAME` and `CHAR_LENGTH`. The index tables `fb_*` of
+`fb-snapshot` are unchanged. `DL_META` records `schema_read_at_utc`, `schema_source` (`live` or `ddl`) and
+`schema_database` (the Database value only, never a password). Read them through
+`DRagLint.FieldRepo.SchemaFacts` (`HasSchema`, `SchemaInfo`, `ColumnCharLength`, `PrimaryKey`).
+
+`--ddl` reads one or more SQL files offline: CREATE DOMAIN / TABLE / GENERATOR / SEQUENCE and ALTER TABLE ADD
+[CONSTRAINT]; CREATE INDEX is ignored, SET TERM blocks are skipped, unknown statements are listed with file and
+line as warnings and never stop the run. A malformed CREATE TABLE is an error naming file and line and nothing is
+written. With a DDL source only what the DDL declares can be proposed for deletion.
+
+Every change set line reads `[id] op target prop: old -> new`; an unchecked change is followed by `  (unchecked)`
+and the header ends `, U unchecked`. Dry runs change no byte of the repository.
+
+### Three databases
+
+The Firebird database is READ; the repository file (`.dlrepo`) is WRITTEN by `repo`; the project index
+(`_D-RAG\<project>.sqlite`) holds only code facts and lint findings. Schema-aware features read the repository.
+
+### Banded views are the table family
+
+`TcxGridDBBandedTableView` derives from `TcxGridBandedTableView`, which derives from `TcxGridTableView`. The
+banded view adds only four view events (plus the band-header events, which live on the band, not the view), so the
+repository treats it as
+the same family as the plain table view: one set of column properties, the extra events live in
+`DL_LAYOUT_EVENTS`.
+
+## Reading a form
+
+`repo read-dfm` (1.54) reads the persistent fields, lookup wiring, calc and event code and the grid column order of a DFM: see [Read a form into the field repository](repo-read-dfm).
+
+## Known limits
+
+* Firebird is read only; writing the repository back to Firebird (`repo publish-fb`) is not in
+  1.52, so the run-time `FIB$` readers of an application still need their Firebird copy.
+* `repo info` of a file that is not a repository, and every other failure, print one line on
+  stderr starting with `repo <verb>:` and exit 1.

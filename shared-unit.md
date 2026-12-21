@@ -7,11 +7,12 @@ want that fact recorded in the source itself.
 ## Running it from the CLI
 
 ```
-drag-lint shared-unit --in <file.pas> [--add-project <name>] [--apply] [--json]
+drag-lint shared-unit --in <file.pas> [--add-project <name> ...] [--apply] [--json]
 ```
 
 `--in` is the unit file. `--add-project <name>` adds a project name to the
-marker. Per the usage banner, this is a dry run without `--apply`:
+marker; it is repeatable (since 1.67): every name given is added, in order, and a
+name the marker already holds is skipped. Per the usage banner, this is a dry run without `--apply`:
 "read/extend the dl:shared marker; dry-run without --apply".
 
 ## Reaching it in the IDE
@@ -42,10 +43,10 @@ sees, and since 2026-09-23 each inbound entry (`Called from:`, `Used by:`,
 `Used in units:`) says which projects rendered it:
 
 ```
-/// <para>Called from: [DataCopy,DataCopyTests]uX.Foo (uX.pas), [DataCopyTests]Test.X.Bar (Test.X.pas)</para>
+/// <para>Called from: [MyTool,MyToolTests]uX.Foo (uX.pas), [MyToolTests]Test.X.Bar (Test.X.pas)</para>
 ```
 
-* The tag is the `--db` base name (`_D-RAG\DataCopy.sqlite` -> `DataCopy`).
+* The tag is the `--db` base name (`_D-RAG\MyTool.sqlite` -> `MyTool`).
   With more than one `--db` no tag is written or removed.
 * A `document` run adds its own tag to what it renders and removes its own tag
   from what it no longer renders; an entry goes when its set empties. Other
@@ -56,6 +57,21 @@ sees, and since 2026-09-23 each inbound entry (`Called from:`, `Used by:`,
   is left alone; once any project tags a line, the others adopt their entries
   on their next run (one write per project per line).
 * Lists on such a block are never windowed as `(+N more)`.
+* `Registered as:` is tagged the same way since 1.54.1, because two projects
+  that compile one unit have their own DI registrations:
+
+  ```
+  /// <para>Registered as: [CliApp]IFoo (singleton), [SrvApp]IFoo (transient)</para>
+  ```
+
+  It applies to every block of a unit that is marked `dl:shared`, or whose file
+  holds a project tag or a fact naming a unit this index does not hold (usually
+  the other project's registrar in `Used by:`). A unit of one project is never
+  tagged. An untagged line from before is tagged once by the project that
+  renders it; the other projects leave it as it stands, except where they
+  register the same interface themselves. When both registrars are units of the same
+  name, or both are compiled by both projects, there is no evidence in the file:
+  mark the unit `dl:shared`.
 
 `doc-forget` reaps tags directly, without an index -- for a project that was
 retired or renamed:
@@ -66,3 +82,20 @@ drag-lint doc-forget --scope <file.pas|dir> --project OldApp [--apply]
 drag-lint doc-forget --scope <file.pas|dir> --rename OldApp=NewApp [--apply]
 drag-lint doc-forget --scope <file.pas|dir> --untagged [--apply]
 ```
+
+## Cross-project verdicts with an unindexed peer
+
+`lint-all` judges `unused-global`, `unused-public` and `member-could-be-private` across the projects of the
+`.groupproj`. A peer project with no index makes the verdict UNDECIDABLE (the finding is withheld and one stderr
+line names the peer and the `index --project` command that fixes it) on every unit the peer lists in its `.dproj` /
+`.dpr`, and on every unit in a folder it searches: its own folder and its `DCC_UnitSearchPath`. Since 1.52.3 a
+search-path entry written as a `$(MACRO)` counts too -- the macro is expanded from the IDE's Environment Variables
+or the process environment, as the indexer does. A unit on the IDE LIBRARY path needs no such rule: `lint-all`
+treats a unit under a library root as library and reports nothing on it.
+
+Since 1.68 the same holds for a project that no `.groupproj`, manifest or `dl:shared` header names: `lint-all`
+scans the project's repository folder (the nearest one holding `.git` / `.hg`) and the deepest folder holding both
+the project and the unit under judgement for `.dproj` / `.dpr` / `.dpk` files with no index beside them, and a unit
+one of them LISTS is undecidable too (its search path is not read). Hidden, `_`-prefixed, build-output and
+backup folders are not entered, a project with an index beside it is left to the manifest, and the withheld checks
+are counted in ONE stderr note (`cross-project: N check(s) on units that M other project(s) with no index list ...`).

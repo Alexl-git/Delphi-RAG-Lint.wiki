@@ -53,6 +53,22 @@ each unit is reported exactly once.
 drag-lint lint-all --db <db> --project <App.dproj> --rule unit-not-in-library
 ```
 
+Since 1.51 `unit-not-in-dpr` also reports a project-local unit that no `uses`
+clause reaches but the program still links: a closure `.dfm` streams a class
+only that unit declares (the finding is anchored on the `.dfm` line), code names
+it qualified (`Unit.Ident`, string literals ignored), or `GetClass` /
+`FindClass('TName')` looks its class up by name. A unit with none of these links
+is not reported. The message names the uses and project entries to add.
+```
+drag-lint lint-all --db <db> --project <App.dproj> --rule unit-not-in-dpr
+```
+
+`index --project <App.dproj>` reports the same gap at index time: it prints one
+`unit-not-in-dpr:` line per compile-closure unit the `.dpr` / `.dproj` does not
+list, and `--exclude-under` no longer drops such a unit (it prunes library walks
+only and names the kept files). The fix is this verb's `--apply`, or an edit by
+hand.
+
 ## Reaching it in the IDE
 drag-lint > Uses & Dependencies > Reconcile Project Members (.dpr/.dproj)...
 
@@ -70,7 +86,7 @@ Illustrative only:
 drag-lint reconcile-project C:\Projects\MyApp\Tests\MyAppTests.dproj
 ```
 A test project that compiles `..\..\COMMON\FlexDateTime.pas` (inside the
-declared own roots) and `C:\Projects\DUnitX\Source\DUnitX.TestFramework.pas`
+declared own roots) and `C:\Lib\DUnitX\Source\DUnitX.TestFramework.pas`
 (outside them) would show FlexDateTime as a project unit
 (`--only FlexDateTime --apply`) and DUnitX.TestFramework as third-party
 (`--only DUnitX.TestFramework,... --apply --to library`).

@@ -1,7 +1,7 @@
 # Library-first resolve
 
 A project index resolves calls into platform units (System, Vcl, FireDAC ...) against the
-platform LIBRARY database (`library-Win32.sqlite` / `library-Win64.sqlite`). A manifest section
+platform LIBRARY database (`library-Win32-D13.sqlite` / `library-Win64-D13.sqlite`). A manifest section
 opts in with `"libraryResolve": true` (default false). If the library is not ready when the
 project is indexed, the project is still indexed - but its library-bound edges are missing, and
 the engine records that instead of pretending.
@@ -50,4 +50,45 @@ flips `pending` to `bound`. Only writers touch the marker; readers never write i
 Once the library is ready: `drag-lint index --project <X.dproj> --resolve-only` (the NOTE prints
 the exact command). Check with `drag-lint info --db <file>`: verdict `current`.
 
+## What binds to the library (1.51.1)
+
+Besides calls and member accesses, the resolve pass binds these to `refs.external_target`:
+
+| Source | Bound to | `refs.external_kind` |
+|---|---|---|
+| a bare read of a library var / const / inherited field or property: `Application` in a `.dpr` main block | `Vcl.Forms.Application` | `value` |
+| a bare read of a library function that needs no argument: `if AFlag and GetTickCount64 > T then` | the function; purity takes its effect summary as for a call | `parenless-call` |
+| a library routine named as a value: `@LibFn`, a procedural argument | the routine (identity, not a call) | `proc-value` |
+| a member called on a library function's result: `Printer.Canvas`, `LibFn().M`, `var R := LibFn; R.M` | the member of the function's declared result type | (as for any call) |
+
+A read stays unbound when the project declares the name where the site can see it (a type, an enum
+value, a unit-level declaration anywhere in the index, a local, a member of the enclosing class),
+when an enclosing `with` target may supply it, when two used library units declare it, or when it
+names an overloaded function not every overload of which can be called without arguments. Library
+enum values (`alClient`) are not bound. All of it needs the library store: a DB never resolved with
+`--library-db` (or the section's library) has NULL targets. A later resolve pass run without the
+store KEEPS the targets of the last library run, it does not clear them (since 1.52; it warns
+`library bindings are kept from the last library run, not refreshed`, see below). Only a pass with a
+library store clears the targets in its scope and writes them again. The 1.67 `type_use` targets
+(`external_kind` `type`) follow the same rule.
 See also: [[Index-DB-Schema]] (`schema_meta` keys), [[info]].
+
+## Resolver fixes (1.52)
+
+- A generic type receiver is typed: `TObjectList<TFoo>.Create` binds to the project type when the generic head is
+  the project's, else to the library by name plus generic arguments (`TArray<..>` excluded).
+- A `Name(...)` receiver keeps `Name` as its type text only when it reads as a type (a built-in, or T/I/E/P plus a
+  capital); `Copy(...)` and `StyleServices(...)` give an empty type text.
+- `index --resolve-only` with no library store attached KEEPS the library bindings (calls, member accesses and
+  library reads) of the last library run and warns `library bindings are kept from the last library run, not
+  refreshed`; the `external_stores` key is marked partial so the next library run resolves whole.
+
+## Resolver fixes (1.52.3)
+
+- `var X:= L[K]` types `X` through a default indexed property declared on an ANCESTOR of L's type, not only on
+  the type itself: `TFooList = class(TObjectList<TFoo>)`, `TOwn<T> = class(TObjectList<T>)` used as
+  `TOwn<TFoo>`, `TDerived<T> = class(TBase<T>)` where `TBase<V>` declares `Items[I]: V; default`, and a
+  project class two or more parents below the one that declares the property. Each heritage edge carries the type
+  arguments up (`class(TBase<B>)` of `TSwap<A, B>` used as `TSwap<TFoo, string>` gives `string`). Only the class
+  parent is climbed; an edge that mixes a passed-through parameter with a written type (`class(TBase<T, TFoo>)`)
+  or wraps a parameter (`class(TBase<TList<T>>)`) still declines, as does a chain longer than eight parents.

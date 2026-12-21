@@ -3,7 +3,7 @@
 **How to ask a chart question, where the answer lands, how to read it, and how
 to jump from it into RAD Studio.** Companion to
 [Diagrams and Charts](Diagrams-and-Charts), which lists the questions. For a step-by-step
-recipe on one field (the Blueprint Operation Name benchmark) from the drag-lint >
+recipe on one field (the Operation Name column of an order form) from the drag-lint >
 Reports menu, see [Field Round-Trip Report](Field-Round-Trip-Report).
 
 Status, 6 October 2026: **27 of the 28 catalogue questions ship**; only
@@ -26,12 +26,12 @@ verb (`drag-lint ask`).
    Enter, or edit it. Table questions ask for the table name; project
    questions ask nothing.
 4. The report runs in the background -- the IDE stays usable.
-5. The chart opens in your browser. The text answer is put on the clipboard and
-   shown in a small window, formatted as a DocInsight block:
+5. The chart opens in your browser. The text answer is shown in a small
+   window with a Copy button (nothing is copied until you click it), formatted as a DocInsight block:
 
    ```
    /// <remarks>
-   /// Who writes Blueprint4.ViewModel.TBlueprint_ViewModel.FName (drag-lint report, 2026-10-05):
+   /// Who writes Orders.ViewModel.TOrders_ViewModel.FName (drag-lint report, 2026-10-05):
    /// ...
    /// </remarks>
    ```
@@ -59,8 +59,8 @@ a text trace; every other question answers with a picture (Graphviz).
   the repository's chart scripts find them by the first of: `-Engine` / `-Dot`; `DRAGLINT_ENGINE` /
   `DRAGLINT_DOT`; the `engine` / `dot` key of `%APPDATA%\drag-lint\settings.json`;
   the installed layout beside the scripts; then the shared defaults
-  (`C:\Projects\Delphi-RAG-lint\third_party\dll-win64\drag-lint.exe`, `dot.exe` on
-  PATH, `C:\Projects\GraphWiz\Graphviz-16.1.0-win64\bin\dot.exe`). A path you SET that
+  (the `drag-lint.exe` of the deployed engine folder, `dot.exe` on
+  PATH, the Graphviz `bin\dot.exe` of the install). A path you SET that
   does not exist is an error naming where it was set -- a typo never silently picks
   another file. The full order is in `charts\README.md` ("Where the engine and
   Graphviz are found").
@@ -78,17 +78,17 @@ Run `drag-lint ask` with a question, a target and the project (or index).
 **A chart question** -- callers and callees of one method:
 
 ```
-drag-lint ask butterfly --target Blueprint4.ViewModel.TBlueprint_ViewModel.SendDeltaOperation ^
-    --project CLIENT\Micronite2027.dproj --open
+drag-lint ask butterfly --target Orders.ViewModel.TOrders_ViewModel.SendDeltaOperation ^
+    --project CLIENT\MyApp.dproj --open
 ```
 
 **`round-trip`** -- one edited grid field, both ways through the pipe. It reads
 three indexes: the client project, the server project and the SQL-script index.
 
 ```
-drag-lint ask round-trip --target frmBlueprint4.dxDBGrid1OperationVName ^
-    --project CLIENT\Micronite2027.dproj ^
-    --server-db SERVER\_D-RAG\MicroniteMW1Service.sqlite ^
+drag-lint ask round-trip --target frmOrders.dxDBGrid1OperationVName ^
+    --project CLIENT\MyApp.dproj ^
+    --server-db SERVER\_D-RAG\MyAppServer.sqlite ^
     --sql-db SQL\_D-RAG\drag-lint-sql.sqlite --open
 ```
 
@@ -108,8 +108,8 @@ linked from [Diagrams and Charts](Diagrams-and-Charts) give each one.
 answer as text; the engine answers it itself:
 
 ```
-drag-lint ask round-trip --target frmBlueprint4.dxDBGrid1FtrsVNum `
-    --project C:\Projects\DB\ORM3\CLIENT\Micronite2027.dproj
+drag-lint ask round-trip --target frmOrders.dxDBGrid1FtrsVNum `
+    --project <your project folder>\MyApp.dproj
 ```
 
 * It finds the project's index with the engine's `resolve-dbs` (`--project`, or
@@ -119,7 +119,7 @@ drag-lint ask round-trip --target frmBlueprint4.dxDBGrid1FtrsVNum `
   run (exit 3) with the incremental `index` command on stderr; it never indexes.
 * The bundle goes under `%TEMP%\drag-lint-reports`. By default stdout is a
   DocInsight `/// <remarks>` block, byte for byte what the IDE's drag-lint >
-  Reports menu puts on the clipboard, ready to paste above a declaration; it
+  Reports menu shows in its window (Copy puts it on the clipboard), ready to paste above a declaration; it
   carries no `BUNDLE` / `INDEX` lines. With `--plain` stdout is
   `BUNDLE <folder>`, one `INDEX <db>` line per index read, then the answer:
   the whole trace for `round-trip`, otherwise a `CHART` header with the
@@ -154,7 +154,7 @@ inside RAD Studio**. The IDE's docked graph window
 (drag-lint > drag-lint Graph (dockable)) hosts the separate call-graph viewer,
 `drag_lint_graph.exe`; it does not open chart folders.
 
-The page shows the chart as a fixed picture, with no pan or zoom controls of its own. Use the browser's zoom and scroll bars, or open `graph.pdf`.
+Every page that embeds the chart opens it in **Fit width** (1.59): the chart fills the width of the view but its labels never shrink below about 9 pt, so a tall chart grows downward and you **scroll down with the mouse wheel**; only a chart that is still wider than the view at that label size scrolls sideways (**Shift+wheel**, or drag). **Fit whole** switches to the overview (the whole chart in the view, labels as small as it takes). **Ctrl+wheel** zooms at the cursor, dragging pans, **100%**, **+** and **-** set the zoom, and key **0** fits again in the current mode. The charts themselves are drawn for this: a chart wider than about 1600 px is re-laid out narrower when it can be -- its rank direction turned, or a wide fan-out (one node with many leaf rows) wrapped over several rows (the Graphviz `unflatten` rule) -- and never wider than 2:1. A drag never opens a link; a plain click on a row still opens its line in the IDE. The page is plain inline script, so it works offline from a temp folder. Steps where the trace **stops** (and `dangling:` notes) are drawn in amber with a dashed outline and edge, their lines in the text trace are highlighted, and a legend above the picture (`unresolved: the trace stops here -- <reason>`) lists them; click one, or the `N unresolved` count in the END TRACE line, to jump to it. `graph.pdf` stays a fixed picture.
 
 ## Jumping from a chart into RAD Studio
 
@@ -240,11 +240,11 @@ for a calculated field), `WRITE`, `SERVER`, `DATABASE`, `RESPONSE`, `READ`,
 `ALSO`, and a closing count line. A real excerpt:
 
 ```
-[06] CALLS TBlueprint_ViewModel.DoAfterPostFtrs @Blueprint4.ViewModel.pas:3553 -- on FMTFtrs.AfterPost, wired at :636 in Create
-       UNLESS "FSuppressEvents" @Blueprint4.ViewModel.pas:3555 -- ask E1
-[07] CALLS TBlueprint_ViewModel.SendDeltaFtrs 'AfterPost' @Blueprint4.ViewModel.pas:3565 -- in TBlueprint_ViewModel.DoAfterPostFtrs; from :3556
-       UNLESS "FMTFtrs.ChangeCount = 0" @Blueprint4.ViewModel.pas:3582 -- else Exit(True); ask E1
-[09] CROSSES process boundary @Blueprint4.ViewModel.pas:3594 -- in TBlueprint_ViewModel.SendDeltaFtrs; cmdDelta via ExecuteCommand
+[06] CALLS TOrders_ViewModel.DoAfterPostFtrs @Orders.ViewModel.pas:3553 -- on FMTFtrs.AfterPost, wired at :636 in Create
+       UNLESS "FSuppressEvents" @Orders.ViewModel.pas:3555 -- ask E1
+[07] CALLS TOrders_ViewModel.SendDeltaFtrs 'AfterPost' @Orders.ViewModel.pas:3565 -- in TOrders_ViewModel.DoAfterPostFtrs; from :3556
+       UNLESS "FMTFtrs.ChangeCount = 0" @Orders.ViewModel.pas:3582 -- else Exit(True); ask E1
+[09] CROSSES process boundary @Orders.ViewModel.pas:3594 -- in TOrders_ViewModel.SendDeltaFtrs; cmdDelta via ExecuteCommand
 ```
 
 | You see | It means |
@@ -272,12 +272,12 @@ A grid column bound to a **calculated field** (one its dataset's
 at its anchor, says why, and offers the fields it is computed from:
 
 ```
-TITLE "Why frmBlueprint4.dxDBGrid1FtrsVFtrName cannot be traced -- it is calculated"
+TITLE "Why frmOrders.dxDBGrid1FtrsVFtrName cannot be traced -- it is calculated"
 ...
 DERIVED
   -- FtrName is calculated from 18 fields -- trace one of them instead ...:
-[10] FROM MSCLIST.NOTATION VIA FfFtrs_Notation [inferred] @Blueprint4.ViewModel.pas:987 -- in FtrsOnCalcFields; ...
-       REGENERATE drag-lint ask round-trip --target "Blueprint4.ViewModel.TBlueprint_ViewModel.FfFtrs_Notation" ...
+[10] FROM CUSTOMERS.NOTATION VIA FfFtrs_Notation [inferred] @Orders.ViewModel.pas:987 -- in FtrsOnCalcFields; ...
+       REGENERATE drag-lint ask round-trip --target "Orders.ViewModel.TOrders_ViewModel.FfFtrs_Notation" ...
 ```
 
 * The `STOPS` step names where the field is created and computed, with the
@@ -300,15 +300,14 @@ reason and offers nothing.
 
 ## Worked examples
 
-`charts\src\New-ExampleGallery.ps1` renders three or four real examples per
+The retired `New-ExampleGallery.ps1` (removed v168) rendered three or four real examples per
 shipped question to `charts\docs\examples\index.html`, including three
-`round-trip` traces. The folder is generated, not committed: run the script to
-build it. It reads the same clones under `charts\scratch\db\`. It is dev-only and not shipped (the installer excludes it); since 2026-10-14 every example is rendered by `drag-lint ask`. A gallery built
+`round-trip` traces. The folder is generated, not committed: the script was retired in v168 and it is no longer
+rebuilt. It read the same clones under `charts\scratch\db\`. It is dev-only and not shipped (the installer excludes it); since 2026-10-14 every example is rendered by `drag-lint ask`. A gallery built
 before 28 September has `round-trip` pages without links; rebuild it to get
 them.
 
 ## Not yet
 
-* **No chart viewer inside RAD Studio, and no built-in pan or zoom.** Charts open in a browser as a fixed picture.
-* **`round-trip` as a chart.** It answers in text today; a picture drawn from
-  that text is the next step.
+* **No chart viewer inside RAD Studio.** Charts open in a browser page (with its own pan and zoom), not in an IDE window.
+

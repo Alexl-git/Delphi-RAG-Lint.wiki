@@ -14,8 +14,8 @@ The equivalent standalone command, with the same catalog:
 ```
 drag-lint rules [--json] [--category <name>] [--rules-dir <dir>]
 ```
-As loaded by this dialog, the catalog has 317 rules, 110 of them fixable,
-263 on by default, across 18 categories.
+As loaded by this dialog, the catalog has 645 rules, 161 of them fixable,
+500 on by default, across 22 categories.
 
 ## Reaching it in the IDE
 drag-lint > drag-lint Options...
@@ -28,16 +28,16 @@ database.
 
 ## Example
 Illustrative only: opening drag-lint > drag-lint Options... shows the
-full 317-rule catalog, grouped by its 18 categories, with a toggle per
-rule and a marker for which of the 110 fixable rules have an auto-fix.
+full 645-rule catalog, grouped by its 22 categories, with a toggle per
+rule and a marker for which of the 161 fixable rules have an auto-fix.
 
 ## Inline markers and severity icons (on by default)
 The editor shows a coloured marker in the gutter for each finding, and a
 severity icon on each row of the Diagnostics panel. All four severities are on
 by default: errors, warnings, hints and info. Info is the most common severity
 (about half of all findings on a typical project), so a file can look busy.
-That is intended: the owner's ruling of 2026-11-05 is to fix false positives in
-the rules rather than hide a whole severity.
+That is intended: false positives are fixed in the rules rather than by
+hiding a whole severity.
 
 To turn markers off, open the Tools menu, Options, Third Party, drag-lint, Linter page,
 group "Inline Markers":

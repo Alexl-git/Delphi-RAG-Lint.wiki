@@ -5,9 +5,29 @@ a text find/replace when a symbol appears in many units, so every
 reference is updated together.
 
 ## Reaching it in the IDE
-drag-lint > Rename Symbol...
+drag-lint > Refactor > Rename Symbol...
 
 Keyboard shortcut: Ctrl+Alt+R.
+
+**Which symbol the dialog opens with (1.69).** `Symbol qname` is filled in only when
+the index is certain which symbol the caret is on: a use the index has bound, the
+name in a declaration or an implementation header, or a parameter of the routine.
+Otherwise the field holds the bare identifier and the output box says why; type the
+qualified name, or click Preview: with a bare name it changes nothing and lists the
+candidates. The dialog refuses to pick when
+
+- the file is not in the project index, or the editor text differs from the saved file
+  at the caret (save first);
+- the index has not bound this use (put the caret on the declaration instead);
+- the symbol belongs to a library;
+- the qualified name also names another parameter or local: two overloads that both have
+  a parameter `X` share `Unit.TClass.Method.X`, and a rename by name would change both.
+
+The LSP's `textDocument/rename` and `prepareRename` follow the same rule.
+
+The dialog passes the platform library index to Preview and Apply (`--library-db`), the
+one the other menu commands use. Without it Apply refuses every symbol that is not local
+to a routine (`no-library`).
 
 ## Running it from the CLI
 The feature map's Mechanism column marks this row "delegates" -- the menu
@@ -49,7 +69,7 @@ A method renames with its overloads, overrides and interface implementers, all o
 is checked: a bare `Helper` that bound to a global would bind to a member renamed to `Helper` inside its class, and that
 compiles. So would a call renamed to a name a local of that routine already has.
 
-A form component (a published field of a form class) renames with its form: `object Name: TType`, `inherited Name: TType`, `Prop = Name` and `Prop = Owner.Name` in the owning form's and its descendants' text `.dfm`. A same-named component of another form is that form's and is left alone. Text in strings, such as `FindComponent('Name')`, is not looked at.
+A form component (a published field of a form class) renames with its form: `object Name: TType`, `inherited Name: TType`, `Prop = Name` and `Prop = Owner.Name` in the owning form's and its descendants' text `.dfm`. A same-named component of another form is that form's and is left alone. A string in the code that is the component's name, or ends in `.Name` (`FindComponent('Name')`, `FieldAddress('Name')`), refuses as `name-in-string` (1.51): the lookup compiles either way and finds nothing after the rename. A comment never refuses. A frame's component that a host form overrides under `inline` refuses as `dfm-name-unbound`, and the message names the embedded frame. `--apply` prints the gate's `compile gate:` lines for both builds on stderr.
 
 A symbol declared inside a routine (a local, a parameter, a local constant or type, a nested routine) is proved inside that routine, in every form of the verb: no other unit can name it or capture the new name, and no library is needed. A parameter's implementation header renames with its declaration. Any bare occurrence of the new name in the routine, a declaration included, refuses (`capture-local`); so does an `{$I}` inside the routine (`no-ref-occurrence`), because included text holds no refs.
 
@@ -61,9 +81,11 @@ A symbol declared inside a routine (a local, a parameter, a local constant or ty
 | `unresolved-ancestor`, `no-library`, `ambiguous-type` | the receiver's chain cannot be walked to its end |
 | `helper-member`, `overload-set`, `invisible-member` | the first declarer is not certainly what the compiler picks |
 | `low-confidence`, `conflicting-binding` | the resolver's binding of the token is not certain |
+| `for-in-site` | a `for ... in` loop calls the renamed member implicitly (`GetEnumerator`, `MoveNext`, `Current`): the loop has no token to edit (1.61) |
 | `override-of-library`, `implements-unindexed`, `group-name-differs`, `group-uncertain` | the method group cannot be renamed whole |
 | `redeclared-property` | a descendant republishes the property |
 | `dfm-not-rewritten`, `dfm-name-unbound` | a form may name it and cannot be rewritten: binary, a published property, or a component name under an `inline`, in a list, in a form whose root class is not indexed |
+| `name-in-string` | a string literal in the code is the component's name (`FindComponent('Name')`): a lookup by name the compiler cannot check |
 | `new-name-collides`, `new-name-in-library` | the new name meets a member of the class family, a unit-level symbol, or the library |
 | `capture-bare`, `capture-unbound`, `capture-no-ref`, `capture-in-with` | an occurrence of the new name could bind to the renamed symbol |
 | `shadowed-at-site`, `shadowed-in-with` | something nearer answers to the new name at a renamed site |
@@ -73,7 +95,7 @@ A symbol declared inside a routine (a local, a parameter, a local constant or ty
 
 A proved rewrite then passes the compile gate (`--project`; `--platform`, `--rsvars`, `--build-timeout`, `--no-backup`):
 baseline build (`dirty-baseline`), all-or-nothing write, after build, rollback (`compile-error`, exit 1). `--library-db`
-names the platform library; the manifest's is the default.
+names the platform library. `--plan` and the MCP dry run default to the manifest's / the served library; a WRITE (`--apply`, MCP `dry_run=false`) reads a library ONLY when `--library-db` / `library_db` is passed explicitly (1.52.2) -- without it a proof that needs the library refuses (`no-library`).
 
 The same proof stands behind the LSP's `textDocument/rename` (a refusal answers error -32803 with its kind) and the
 `lint --fix` naming fixes (`skipped (not-proved): N` on stderr, one `note:` per finding; `--fix-line` prints
@@ -86,6 +108,14 @@ cannot change a binding and a token it misses still compiles. Neither path build
 named `project B: ...`; `--plan` prints `also: the gate builds <dproj>`; `--apply` builds every owner before and after the
 write and rolls all of it back when any of them fails, naming that project. A stale owner is reindexed first by `--apply`,
 never by a preview.
+
+**A sibling project with no index (1.52.3).** A project the manifest names whose index was never built is not an owner
+and is never proved, but when its compile closure holds an edited file the gate builds it too: `--plan` names it on the
+`also:` line, a note says `project <dproj> compiles <unit> but has no index`, and `--apply` builds it before and after the
+write. A reference in that project's own units is not renamed, so a rename that breaks it is refused `[compile-error]`
+naming its `.dproj` and rolled back; build its index (`drag-lint index --project <dproj> --db <db>`) and the rename
+reaches those units too. Only `rename` and the MCP rename tool do this; a `lint --fix` naming rename still skips an
+unindexed sibling (it names it on a `rename-unindexed:` line).
 
 | refusal | why |
 |---|---|
@@ -107,3 +137,5 @@ drag-lint rename --kind symbol --name CustomerOrder.TCustomerOrder.Total --to Gr
 ```
 This would rename `Total` to `GrandTotal` everywhere it is referenced in
 the index.
+
+A check without a build, before anything is written: [--verify-edits](verify-before-write).

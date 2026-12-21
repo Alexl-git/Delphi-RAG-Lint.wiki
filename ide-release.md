@@ -13,7 +13,7 @@ is merely *open* blocks the deploy step of an engine build:
 
 ```
   249716 lines, 12.41 seconds, 11077076 bytes code, 991240 bytes data.
-ERROR: failed to stage C:\Projects\Delphi-RAG-lint\third_party\dll-win64\drag-lint.exe
+ERROR: failed to stage <engine folder>\drag-lint.exe
 ```
 
 The compile succeeded. Only the copy failed, one line later, naming the file
@@ -29,6 +29,9 @@ not an event: the plugin stays stopped until the hold expires.
 drag-lint ide-release [--seconds N] [--json]     # hold (default 120s)
 drag-lint ide-release --resume                   # clear the hold now
 drag-lint ide-release --status [--json]          # report, change nothing
+drag-lint ide-release --seconds 300 --owner build-42   # an OWNED hold (1.59)
+drag-lint ide-release --resume --owner build-42      # ends only build-42's hold
+drag-lint ide-release --resume --all                 # ends every hold
 ```
 
 Needs no index and no `--db`.
@@ -63,10 +66,10 @@ a release step, a script that copies over `third_party\dll-win64\drag-lint.exe`
 
 ```
 drag-lint ide-release --seconds 900      # the IDE plugin stops respawning for 15 min
-drag-lint shutdown --all --wait 30       # running lsp engines close every store and exit 0
+drag-lint stop-now --all --wait 30       # running lsp engines close every store and exit 0
 ```
 
-`shutdown` asks running `lsp` engines (over their per-user maintenance pipe) to
+`stop-now` (1.52; formerly `shutdown`, still accepted as a hidden alias) asks running `lsp` engines (over their per-user maintenance pipe) to
 stand down: close every store, exit 0. Its flags (`--db`, `--wait`, `--dry-run`,
 `--all`, `--force`) are on its `drag-lint --help` line. `ide-release --resume`
 lifts the hold early. Measured 2026-10-16: without this, a release pack lost the
@@ -77,7 +80,9 @@ copy race twice to short-lived engines started by other sessions.
 | Flag | Meaning |
 |---|---|
 | `--seconds N` | hold length; default 120; a value below 1 (or not a number) means 120, a value above 3600 is capped at 3600 |
-| `--resume` | clear the hold immediately |
+| `--owner NAME` | (1.59) the hold, or the resume, is NAME's: 1-64 characters of `A-Z a-z 0-9 . _ -`, not starting with a dot; without it the hold is the `unowned` one |
+| `--resume` | clear the hold immediately -- only the named owner's (or the unowned one); other owners' holds stay |
+| `--all` | with `--resume`: clear every owner's hold |
 | `--status` | report whether a hold is active; changes nothing |
 | `--json` | emit the stable `ide-release/1` document |
 
@@ -97,9 +102,34 @@ direction is deliberate -- failing open costs a blocked build, which is visible
 and retryable, while failing closed would leave the IDE silently mute with no
 error anywhere.
 
+## Holds have owners (1.59)
+
+Up to 1.58 the hold was one un-owned file, so any `--resume` ended everybody's
+hold: a re-parse's clean-up lifted a hold the owner set by hand, and a staging
+recovery that overlapped a re-parse lifted the re-parse's (REV-158 nit 2).
+
+Now a holder names itself with `--owner NAME`, and `--resume --owner NAME` ends
+only that hold. A bare `--resume` ends only the **unowned** hold (one written
+without `--owner`, or by a 1.58 engine); `--resume --all` ends every hold.
+`--status` lists who holds (`holds` in `--json`). Scripts use a name with their
+process id in it: `build\stage-engine.ps1` holds as `stage-engine-<pid>` and
+resumes that hold only, and only when it wrote one; `tools\reparse-fresh-move.ps1`
+holds as `reparse-fresh-<pid>`.
+
+**Readers did not change.** The bare `engine-hold` file is still the only thing
+the plugin and the VS Code extension read: after every change it carries the
+longest live owned deadline, or is deleted when nothing holds. So an IDE that
+still has the 1.58 plugin loaded honours a 1.59 hold. A bare file that no owner
+accounts for (a 1.58 `ide-release` wrote it) is adopted as the `unowned` hold
+before anything changes, so it survives an owned resume.
+
+A 1.58 engine's `--resume` still deletes the bare file, which ends the hold for
+readers until the next 1.59 write restores the longest owned deadline; owned
+holds still lapse at their own deadlines.
+
 ## Where the sentinel lives
 
-`%LOCALAPPDATA%\drag-lint\engine-hold`, containing a single UTC epoch second.
+`%LOCALAPPDATA%\drag-lint\engine-hold`, containing a single UTC epoch second. Owned holds (1.59) live beside it, one file per owner in `engine-hold.d\`, each holding that owner's deadline; `engine-hold.lock` serialises writers.
 
 Not `%TEMP%`, and that is not arbitrary: `TEMP` is **per-process**. A shell may
 have `TEMP=C:\TEMP` while the IDE resolves it to `%LOCALAPPDATA%\Temp`, so a
@@ -122,8 +152,11 @@ Hover and lint also spawn short-lived `drag-lint.exe` processes, and one of
 those can still hold the file for a moment; the staging recovery retries with a
 backoff, which absorbs it.
 
-The VS Code client is unaffected -- since extension v1.4 it runs its own
-private copy of the engine and never touches the deployed binary. See
+The VS Code client runs its own private copy of the engine (since extension
+v1.4) and, since extension 1.6.16 (drag-lint 1.65), also honours the hold:
+its `lsp --proxy` stands down on the control channel, tells the client with a
+`draglint/standDown` notification, and the extension waits for the hold to end
+(or a quiet period) before it restarts the server. See
 [EDITORS](https://github.com/Alexl-git/Delphi-RAG-Lint/blob/main/docs/EDITORS.md).
 
 ## The full update sequence (DEC-13, 2026-10-28)
@@ -133,18 +166,26 @@ Replacing a running engine -- the installer swapping an old install, or
 a kill only as the last resort:
 
 1. `drag-lint ide-release --seconds N` -- the IDE plugin stops respawning.
-2. The maintenance verb with `--all --wait 30` (see the shutdown feature page) --
+2. The maintenance verb with `--all --wait 30` (see the stop-now feature page) --
    every engine of this user that listens on the control channel is asked to
-   stand down: `lsp`, `cycles --fix`, and (since DEC-13) the long one-shot runs
+   stand down: `lsp`, `lsp --proxy` (1.65), `cycles --fix`, and (since DEC-13) the long one-shot runs
    `index` (single root, `--project`, `--all` with its `--jobs` pool) and `lint-all`.
    * `index` stops BETWEEN FILES, at the storage layer's file-transaction gate:
      no file row is half written, the WAL is checkpointed and the connection
      closed (no `-wal`/`-shm` sidecar), the resolver stamp is cleared so the
      resume re-derives every edge, and the process exits **4** (stood down, did
      not finish). The same command resumes.
+     Since 1.69 (L-CTRLPIPE) it also stops INSIDE a long file (per routine of the
+     facts analysis and inside the data-flow fixpoint: that file's savepoint is
+     rolled back, it leaves no row) and inside the post-walk calls stage (per
+     1024 refs: the pass's transaction is rolled back, readers keep the previous
+     edges) -- so `stop-now` is answered within about a second instead of `busy`
+     for the length of the file or the stage. `status` was always answered at
+     once: the channel's listener thread serves it without the indexer.
    * `lint-all` stops between files, prints the findings so far marked PARTIAL
      on stderr, exits **4**; project-wide rules did not run.
    * `sql` does not listen: one guarded SELECT, a kill is harmless.
+   * `lint-all --no-stand-down` (1.52, B50) does not open the channel at all: a measurement run is never cut to PARTIAL by a peer's request, and the maintenance verb does not list it. `index` has no such flag.
 3. Anything still holding the image after the wait: `stage-engine.ps1` refuses
    when an `index` run is still alive (it did not comply), and otherwise kills
    only the processes running the target image, then retries the copy.
@@ -152,4 +193,4 @@ a kill only as the last resort:
    against the previous install's `drag-lint.exe` before Restart Manager is
    consulted; an old engine without the channel is a no-op.
 
-Guard: `tests\autotest\run_control_channel_guard.ps1` (sections W and ST).
+Guard: `DLTester DLT.T4fs6.ControlChannelGuard` (sections W and ST).

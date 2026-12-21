@@ -9,6 +9,9 @@ It exists so that "there is no verb for that" stops being the end of the
 conversation. Every canned verb costs its own flags, its own `--help` line and
 its own documentation, paid per question; this one pays that cost once.
 
+The tables and columns belong to the internal index format, which may change between
+versions, so a query you keep may need a change after an update.
+
 ## Running it from the CLI
 
 ```
@@ -72,8 +75,8 @@ write to `sqlite_master`, because that is the action SQLite authorizes first.
 | `--output <file>` | write to a file instead of stdout |
 
 Exit codes: `0` success; `2` usage error (no query, both sources, more than one
-statement, missing or absent `--db`); `1` the query was refused, hit the time
-cap, or failed in SQLite.
+statement, missing or absent `--db`) or the query hit the time cap; `1` the query
+was refused or failed in SQLite.
 
 ## Know the columns before you write the query
 
