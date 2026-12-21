@@ -33,13 +33,19 @@ initialization
 
 `--name` names the routine. The guard is a plain Boolean: the section, on one thread, is the only caller. Before you add a second caller, decide thread safety.
 
+## In the IDE
+
+`drag-lint > Refactor > Lazy Initialization...` opens the shared refactor dialog for this verb. Fields, top to bottom: **Scope** (`--unit` = the unit named below, `--all` = every unit with an initialization section; it starts at `--unit` with the active editor's unit, or at `--all` when no unit is open), **Unit**, **Routine name** (`--name`, blank = the engine's default) and **Defer** (blank, or `--defer`: move the call to the first use; one unit only, the engine refuses it with `--all` and the dialog shows that).
+
+Preview runs `lazy-init ... --preview-json` and lists the files and hunks that `--apply` would write; Apply runs the preview's own apply command and is enabled only for a non-refused preview of the current field values. Nothing is saved for you: if the unit has unsaved changes, Apply refuses until you save it, and after Apply the editor reloads the changed files.
+
 ## Refusals
 
 `include-file`, `stale-file`, `outside-roots`, `no-section` (none, or the `begin ... end.` form), `ifdef-around-section`, `empty-section`, `include-in-section`, `unbalanced-ifdef`, `name-taken` (also the fixed point: the routine exists after a first run).
 
 ## The two gates
 
-As in [extract-interface](extract-interface): a build on a scratch mirror, then the ordinary compile gate. A build says the code compiles, not that it behaves the same; the extraction keeps the order by construction, and `tests\autotest\run_refact_lazy_init.ps1` compares a program's output before and after.
+As in [extract-interface](extract-interface): a build on a scratch mirror, then the ordinary compile gate. A build says the code compiles, not that it behaves the same; the extraction keeps the order by construction, and `tests\dltester\areas\t4e8\DLT.T4e8.RefactLazyInit.pas` compares a program's output before and after.
 
 ## --defer: start the work on first use (phase 2)
 
