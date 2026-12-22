@@ -149,11 +149,11 @@ Find symbols, callers, callees, text and types in the index.
 
 Rules, autofix, suppression markers and project-wide checks.
 
-**731 rules. 166 have an auto-fix. 543 are on by default.** 576 are built-in checks; 155 are external tree-sitter `.scm` rules you can read and extend in `rules\`. Run `drag-lint rules` for the always-current catalogue.
+**740 rules. 166 have an auto-fix. 546 are on by default.** 582 are built-in checks; 158 are external tree-sitter `.scm` rules you can read and extend in `rules\`. Run `drag-lint rules` for the always-current catalogue.
 
 | Category | Rules | With auto-fix |
 |---|---:|---:|
-| bug-patterns | 276 | 48 |
+| bug-patterns | 284 | 48 |
 | complexity | 19 | 3 |
 | concurrency | 8 | - |
 | data-flow | 13 | 3 |
@@ -172,10 +172,10 @@ Rules, autofix, suppression markers and project-wide checks.
 | refactoring | 42 | 19 |
 | resource-lifetime | 29 | 9 |
 | review-markers | 6 | 2 |
-| security | 75 | 2 |
+| security | 76 | 2 |
 | structure | 37 | 17 |
 | ui | 1 | 1 |
-| **Total** | **731** | **166** |
+| **Total** | **740** | **166** |
 
 | Feature | Surfaces | Status |
 |---|---|---|
@@ -232,6 +232,7 @@ Rules, autofix, suppression markers and project-wide checks.
 | [Gap-wave lint rules](gap-wave-rules) | `rules` |  |
 | [Global set in initialization and never freed (lint rule)](global-set-in-initialization-never-freed) | `lint-all` |  |
 | [Heavy work in an initialization section (lint rule)](heavy-initialization) | `lint-all` |  |
+| [House-style profiles](house-profiles) | procedure: `docs\wiki\house-profiles.md` |  |
 | [Identifier case mismatch (lint rule)](identifier-case-mismatch) | `lint-all` |  |
 | [Implicit ANSI conversion and inconsistent lock rules](v169-rch1-rules) | `lint`; `lint` |  |
 | [Index-backed form and call rules](v167-rc-g4) | `lint-all`; `lint`; `lint`; `lint` |  |
@@ -263,7 +264,7 @@ Rules, autofix, suppression markers and project-wide checks.
 | [Lint rules: ambiguous uses, narrowing assignments, open abstracts, dead handlers](v156-oo-a-rules) | `lint`; `lint-all`; `lint-all`; `lint-all` |  |
 | [Lint rules: class and literal hygiene (locals, literals, DUnitX, Variant loops)](v156-oob-rules) | `lint-all`; `lint`; `lint`; `lint` |  |
 | [Lint rules: Single-precision Math calls and form-file smells](v156-math-dfm-rules) | `lint`; `lint`; `lint` |  |
-| [Lint rules](rules) | 731 rules, 166 fixable; `rules` |  |
+| [Lint rules](rules) | 740 rules, 166 fixable; `rules` |  |
 | [lint-project](lint-project) | `lint-project`; drag-lint > Code Quality > Project Structure Rules (god-class, layering...)... |  |
 | [lint-tree](lint-tree) | `lint-tree` |  |
 | [Lock misuse rules](lock-misuse-rules) | `lint`; `lint-all` |  |
@@ -504,7 +505,7 @@ Compile, fold compiler output into findings, preprocess.
 | [ghost-check](ghost-check) | `ghost-check`; drag-lint > Compile Buffer (unsaved) |  |
 | [ghost-recover](ghost-recover) | `ghost-recover`; About window: Recover Buffer-Compile Files |  |
 | [Import Build Log](Import-Build-Log) | About window: Import Build Log...; `import-log` |  |
-| [lsp-stats](lsp-stats) | `lsp-stats` | experimental |
+| [lsp-stats](lsp-stats) | `mcp lsp_stats`; `lsp-stats` | experimental |
 | [preprocess-file](preprocess-file) | `preprocess-file` |  |
 | [project-facts](Features) | `project-facts` |  |
 | [Recover Buffer-Compile Files](Recover-Buffer-Compile-Files) | About window: Recover Buffer-Compile Files |  |
@@ -527,6 +528,7 @@ The RAD Studio plugin, the language server, MCP and workspaces.
 | Feature | Surfaces | Status |
 |---|---|---|
 | [DL Console (stand-alone window)](dl-console) | `dl-console.exe` | experimental |
+| [DL Console: MCP tools tab](dl-console-mcp-tab) | `dl-console.exe` (MCP tools) | experimental |
 | [drag-lint Graph (dockable)](drag-lint-Graph-dockable) | drag-lint > drag-lint Graph (dockable) |  |
 | [drag-lint Graph](drag-lint-Graph) | View > Tool Windows > drag-lint Graph |  |
 | [drag-lint Options](drag-lint-Options) | drag-lint > drag-lint Options... |  |
